@@ -1,0 +1,363 @@
+// 尪仔標・彈過去壓住：畫面、操作、電腦對手
+(function () {
+  const $ = id => document.getElementById(id);
+  function fatal(text) {
+    const m = $('msg'); m.innerHTML = text + '<br><button onclick="location.reload()" style="font:inherit;font-size:18px;margin-top:10px;padding:6px 18px;border-radius:10px;border:0;background:#ffd86b">重新載入</button>';
+    m.style.opacity = 1; m.style.pointerEvents = 'auto'; $('tip').style.display = 'none';
+  }
+  if (!window.THREE) return fatal('畫面程式沒有載入<br>請確認網路後再試一次');
+  const K = window.KSim;
+  const canvas = $('c');
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); }
+  catch (e) { return fatal('這支手機的瀏覽器不支援 3D 畫面<br>請換 Chrome 或 Safari 試試'); }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.shadowMap.enabled = true;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#2b2420');
+  const camera = new THREE.PerspectiveCamera(45, 1, 1, 300);
+  const debug = /[?&]debug/.test(location.search);
+  let dirty = 2; const redraw = () => { dirty = 2; };
+  const V = (x, y, z) => new THREE.Vector3(x, z || 0, -y);
+
+  // 燈光、地板（木桌）
+  scene.add(new THREE.HemisphereLight('#fff6e8', '#5a4a3a', 0.6));
+  const sun = new THREE.DirectionalLight('#fff', 0.65);
+  sun.position.set(-12, 30, 10); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 24, bottom: -24 });
+  scene.add(sun);
+  function wood() {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = '#b98b55'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 70; i++) {
+      g.strokeStyle = `rgba(${90 + Math.random() * 40},${55 + Math.random() * 25},25,${0.12 + Math.random() * 0.18})`;
+      g.lineWidth = 1 + Math.random() * 4; g.beginPath();
+      const y = Math.random() * 512; g.moveTo(0, y);
+      for (let x = 0; x <= 512; x += 32) g.lineTo(x, y + Math.sin(x / 60 + i) * 6);
+      g.stroke();
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3);
+    return t;
+  }
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshLambertMaterial({ map: wood() }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  const chalk = new THREE.Mesh(new THREE.RingGeometry(K.MAT, K.MAT + 0.4, 96), new THREE.MeshBasicMaterial({ color: '#fdfdf6', transparent: true, opacity: 0.7 }));
+  chalk.rotation.x = -Math.PI / 2; chalk.position.y = 0.02; scene.add(chalk);
+
+  // ---- K 片的模型：半透明彩色塑膠，頭像像浮雕印在上面 ----
+  const COLORS = [['#ff7a1a', '#ff3d4f', '#ffc21a'], ['#1fa3ff', '#2fcf5a', '#b44dff']];   // 你：暖色，電腦：冷色
+  function shapeOf(kind, r) {
+    const s = new THREE.Shape();
+    if (kind.shape === 'round') s.absarc(0, 0, r, 0, Math.PI * 2, false);
+    else if (kind.shape === 'octa') { for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } }
+    else { for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, rr = i % 2 ? r * 0.62 : r * 1.08; s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); } }
+    return s;
+  }
+  const THICK = { round: 0.28, octa: 0.45, star: 0.22 };
+  const reliefCache = new Map();
+  function relief(design, color) {          // 頭像轉成同色系的浮雕貼圖
+    const key = design.name + color;
+    if (reliefCache.has(key)) return reliefCache.get(key);
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const tex = new THREE.CanvasTexture(c);
+    const col = new THREE.Color(color);
+    const im = new Image();
+    im.onload = () => {
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0, 256, 256);
+      const d = g.getImageData(0, 0, 256, 256), a = d.data;
+      for (let i = 0; i < a.length; i += 4) {
+        const l = (a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11) / 255;
+        const k = 0.35 + l * 0.9;                    // 亮的地方像凸起來反光
+        a[i] = Math.min(255, col.r * 255 * k + 40 * l); a[i + 1] = Math.min(255, col.g * 255 * k + 40 * l); a[i + 2] = Math.min(255, col.b * 255 * k + 40 * l);
+        a[i + 3] = a[i + 3] * (0.55 + 0.45 * (1 - l));   // 線條（暗）比較明顯
+      }
+      g.putImageData(d, 0, 0); tex.needsUpdate = true; redraw();
+    };
+    im.src = design.img;
+    reliefCache.set(key, tex);
+    return tex;
+  }
+  function makePiece(p) {
+    const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = THICK[p.kind];
+    const geo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.08, bevelSegments: 2, curveSegments: 32 });
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshPhongMaterial({ color, transparent: true, opacity: 0.8, shininess: 90, specular: '#ffffff' });
+    const body = new THREE.Mesh(geo, mat); body.castShadow = true;
+    const holder = new THREE.Group(); holder.add(body);
+    const design = POG_DESIGNS[p.owner];
+    if (design.img) {
+      const dr = kind.shape === 'star' ? kind.r * 0.62 : kind.r * 0.82;
+      const decal = new THREE.Mesh(new THREE.CircleGeometry(dr, 32), new THREE.MeshBasicMaterial({ map: relief(design, color), transparent: true, depthWrite: false }));
+      decal.rotation.x = -Math.PI / 2; decal.position.y = th + 0.06; holder.add(decal);
+    }
+    if (kind.shape === 'star') body.rotation.z = 0.06;   // 烤翹的：稍微翹起來
+    holder.userData.th = th;
+    scene.add(holder);
+    return holder;
+  }
+
+  // 瞄準線和預計停下的點
+  const aimMat = new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.85 });
+  const aimBar = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 1), aimMat);
+  aimBar.rotation.x = -Math.PI / 2; aimBar.position.z = -0.5;      // 往前（-z）延伸 1
+  const aimLine = new THREE.Group(); aimLine.add(aimBar); aimLine.visible = false; scene.add(aimLine);
+  const stopDot = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.8, 32), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.9 }));
+  stopDot.rotation.x = -Math.PI / 2; stopDot.visible = false; scene.add(stopDot);
+  const pickRing = new THREE.Mesh(new THREE.RingGeometry(3.1, 3.5, 40), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.6 }));
+  pickRing.rotation.x = -Math.PI / 2; pickRing.visible = false; scene.add(pickRing);
+
+  // 聲音
+  let actx;
+  function sound(kind, vol) {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const dur = kind === 'tick' ? 0.05 : 0.2, n = actx.sampleRate * dur, buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, kind === 'tick' ? 3 : 6);
+      const src = actx.createBufferSource(), f = actx.createBiquadFilter(), gn = actx.createGain();
+      f.type = kind === 'tick' ? 'highpass' : 'lowpass'; f.frequency.value = kind === 'tick' ? 1800 : 1600; gn.gain.value = Math.min(1, 0.2 + vol);
+      src.buffer = buf; src.connect(f); f.connect(gn); gn.connect(actx.destination); src.start();
+    } catch (e) { }
+  }
+
+  // ---- 狀態 ----
+  let game, rounds = [], meshes = new Map(), phase = 'idle', anim = null, seedBase = Date.now() % 100000;
+  const isWarmup = () => rounds.length === 1;
+  // 手上的片排在桌子外面：你在下面，電腦在上面
+  const trayPos = (owner, i) => ({ x: (i - 1) * 6.5, y: owner === 0 ? -K.MAT - 4.5 : K.MAT + 4.5 });
+  function layout(instant) {
+    for (const owner of [0, 1]) K.hand(game, owner).forEach((p, i) => {
+      const h = meshes.get(p.id), t = trayPos(owner, i);
+      p._tray = t; if (instant || !h.userData.flying) h.position.copy(V(t.x, t.y, 0));
+    });
+    for (const p of K.table(game)) {
+      const h = meshes.get(p.id);
+      // 疊在別人上面的片墊高一點
+      const under = K.table(game).find(q => q !== p && q.id < p.id && Math.hypot(q.x - p.x, q.y - p.y) < q.r + p.r - 0.3);
+      h.position.copy(V(p.x, p.y, under ? meshes.get(under.id).userData.th + 0.1 : 0));
+    }
+    redraw();
+  }
+  function hud() {
+    $('sMe').textContent = game.won[0].length; $('sCpu').textContent = game.won[1].length;
+    $('round').textContent = `${isWarmup() ? '熱身局（不算）' : '正式局'}・剩 ${K.MAX_TURNS - game.turnCount} 彈`;
+  }
+
+  function startRound(starter) {
+    game = K.newGame(seedBase + rounds.length, starter, POG_DESIGNS);
+    rounds.push(game);
+    for (const m of meshes.values()) scene.remove(m);
+    meshes.clear();
+    for (const p of game.pieces) meshes.set(p.id, makePiece(p));
+    layout(true); hud();
+    say(isWarmup() ? '先假後真：這局熱身，不算' : (starter === 0 ? '正式局！你先彈' : '正式局！電腦先彈'), 1800);
+    nextTurn(1200);
+  }
+  function nextTurn(delay) {
+    phase = 'wait';
+    setTimeout(() => {
+      if (game.turn === 0) { phase = 'aim'; $('tip').style.opacity = 0.9; redraw(); }
+      else cpuTurn();
+    }, delay);
+  }
+  let msgTimer;
+  function say(t, ms) {
+    const m = $('msg'); m.textContent = t; m.style.opacity = 1;
+    clearTimeout(msgTimer); if (ms) msgTimer = setTimeout(() => m.style.opacity = 0, ms);
+  }
+
+  // ---- 操作：按住自己的片，往後拉，放開彈出去 ----
+  const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  let holdId = null, held = null, from = null, pull = { x: 0, y: 0 };
+  const PULL_K = 4.2;                       // 拉 1 公分＝每秒 4.2 公分的速度
+  function toTable(ev) {
+    const r = canvas.getBoundingClientRect();
+    const p = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(p, camera);
+    const hit = new THREE.Vector3(); if (!ray.ray.intersectPlane(plane, hit)) return null;
+    return { x: hit.x, y: -hit.z };
+  }
+  function pickAt(pt) {
+    let best = null, bd = 1e9;
+    for (const p of game.pieces) {
+      if (p.owner !== 0) continue;
+      const pos = p.onTable ? p : p._tray;
+      const d = Math.hypot(pos.x - pt.x, pos.y - pt.y);
+      if (d < p.r + 2.2 && d < bd) { best = p; bd = d; }
+    }
+    return best;
+  }
+  function velocity() {
+    const len = Math.hypot(pull.x, pull.y);
+    const v = Math.min(K.MAX_SPEED, len * PULL_K);
+    return len < 0.8 ? null : { vx: pull.x / len * v, vy: pull.y / len * v, v };
+  }
+  function showAim(f, vel) {
+    if (!vel) { aimLine.visible = stopDot.visible = false; return; }
+    const ux = vel.vx / vel.v, uy = vel.vy / vel.v, len = Math.max(1, vel.v / K.MAX_SPEED * 9);
+    aimLine.visible = true; aimLine.scale.z = len;
+    aimLine.position.copy(V(f.x, f.y, 0.5));
+    aimLine.rotation.y = Math.atan2(-ux, uy);
+    aimMat.color.set(vel.v > K.MAX_SPEED * 0.9 ? '#ff6a3d' : '#ffffff');
+    const sd = K.stopDist(vel.v);
+    stopDot.visible = true; stopDot.position.copy(V(f.x + ux * sd, f.y + uy * sd, 0.06));
+  }
+  function clearAim() { aimLine.visible = stopDot.visible = pickRing.visible = false; redraw(); }
+  canvas.addEventListener('pointerdown', ev => {
+    if (phase !== 'aim' || holdId !== null) return;
+    const pt = toTable(ev); if (!pt) return;
+    const p = pickAt(pt); if (!p) { say('按住你自己的片（暖色的），往後拉', 1500); return; }
+    holdId = ev.pointerId; held = p;
+    from = p.onTable ? { x: p.x, y: p.y } : K.launchSpot(game, 0, p);
+    if (!p.onTable) meshes.get(p.id).position.copy(V(from.x, from.y, 0));
+    pull = { x: 0, y: 0 };
+    pickRing.visible = true; pickRing.position.copy(V(from.x, from.y, 0.05));
+    $('tip').style.opacity = 0;
+    try { canvas.setPointerCapture(ev.pointerId); } catch (e) { }
+    redraw();
+  });
+  canvas.addEventListener('pointermove', ev => {
+    if (ev.pointerId !== holdId) return;
+    const pt = toTable(ev); if (!pt) return;
+    pull = { x: from.x - pt.x, y: from.y - pt.y };
+    showAim(from, velocity()); redraw();
+  });
+  function cancelAim() {
+    if (holdId === null) return;
+    holdId = null; clearAim();
+    if (held && !held.onTable) layout(true);
+    held = null;
+    if (phase === 'aim') $('tip').style.opacity = 0.9;
+  }
+  canvas.addEventListener('pointerup', ev => {
+    if (ev.pointerId !== holdId || phase !== 'aim') return;
+    const pt = toTable(ev); if (pt) pull = { x: from.x - pt.x, y: from.y - pt.y };
+    const vel = velocity(), p = held;
+    holdId = null; held = null; clearAim();
+    if (!vel) { if (!p.onTable) layout(true); $('tip').style.opacity = 0.9; return; }
+    doFlick(p.id, vel.vx, vel.vy);
+  });
+  canvas.addEventListener('pointercancel', ev => { if (ev.pointerId === holdId) cancelAim(); });
+  canvas.addEventListener('lostpointercapture', ev => { if (ev.pointerId === holdId) cancelAim(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAim(); });
+
+  // ---- 電腦 ----
+  function cpuTurn() {
+    phase = 'cpu';
+    const c = K.aiChoose(game, null, 0.55);
+    const p = game.pieces.find(q => q.id === c.id);
+    const f = p.onTable ? { x: p.x, y: p.y } : K.launchSpot(game, 1, p);
+    if (!p.onTable) meshes.get(p.id).position.copy(V(f.x, f.y, 0));
+    const v = Math.hypot(c.vx, c.vy), t0 = performance.now();
+    pickRing.visible = true; pickRing.position.copy(V(f.x, f.y, 0.05));
+    anim = now => {                                  // 電腦也看得到它在拉
+      const k = Math.min(1, (now - t0) / 800);
+      showAim(f, { vx: c.vx / v * v * k, vy: c.vy / v * v * k, v: Math.max(0.01, v * k) });
+      if (k >= 1) { anim = null; setTimeout(() => { clearAim(); doFlick(c.id, c.vx, c.vy); }, 200); }
+    };
+  }
+
+  // ---- 彈出去 ----
+  function doFlick(id, vx, vy) {
+    phase = 'move';
+    $('tip').style.opacity = 0;
+    const res = K.flick(game, id, vx, vy);
+    const t0 = performance.now(), step = 1000 / 60;
+    let ev = 0;
+    sound('tick', 0.3);
+    anim = now => {
+      const i = Math.min(res.frames.length - 1, Math.floor((now - t0) / step));
+      for (const f of res.frames[i]) {
+        const h = meshes.get(f.id); if (!h) continue;
+        h.position.copy(V(f.x, f.y, f.top ? 0.4 : 0));
+      }
+      while (ev < res.events.length && res.events[ev].t * 1000 <= now - t0) {
+        const e = res.events[ev++];
+        if (e.type === 'bump') sound('tick', Math.min(1, e.power / 40));
+      }
+      if (i >= res.frames.length - 1) { anim = null; afterFlick(res); }
+    };
+  }
+
+  function afterFlick(res) {
+    const name = res.who === 0 ? '你' : '電腦';
+    const mineGot = res.gained.filter(g => g.by === res.who).length, theyGot = res.gained.length - mineGot;
+    let text;
+    if (mineGot) { text = `${name}壓住了！收走 ${mineGot} 片`; sound('slap', 0.8); }
+    else if (theyGot) text = `撞過去反被壓了 ${theyGot} 片`;
+    else if (res.out.includes(res.pieceId)) text = `${name}彈出界，回到手上`;
+    else if (res.events.some(e => e.type === 'ride')) text = `${name}爬上去了…但沒壓住`;
+    else if (res.events.some(e => e.type === 'bump')) text = `${name}撞開了，沒壓到`;
+    else text = `${name}沒碰到`;
+    say(text, 1500); hud();
+    // 被收走的飛到贏家那邊、出界的回手上
+    const t0 = performance.now();
+    const fly = res.gained.map((g, i) => ({ h: meshes.get(g.id), from: meshes.get(g.id).position.clone(), to: V(10 + i * 2, g.by === 0 ? -K.MAT - 4.5 : K.MAT + 4.5, 0.6 + i * 0.5) }));
+    for (const f of fly) f.h.userData.flying = true;
+    anim = now => {
+      const k = Math.min(1, (now - t0) / 600);
+      for (const f of fly) { f.h.position.lerpVectors(f.from, f.to, k); f.h.position.y += Math.sin(k * Math.PI) * 4; }
+      if (k < 1) return;
+      anim = null;
+      for (const g of res.gained) { scene.remove(meshes.get(g.id)); meshes.delete(g.id); }
+      layout(false);
+      if (!game.over) return nextTurn(900);
+      setTimeout(endRound, 1300);
+    };
+  }
+
+  function endRound() {
+    const w = K.winner(game);
+    if (isWarmup()) {
+      const st = K.realStarter(game);
+      say(`熱身結束（${w === 0 ? '你贏' : w === 1 ? '電腦贏' : '平手'}）。${st === 0 ? '你' : '電腦'}正式局先彈`, 2400);
+      return setTimeout(() => startRound(st), 2600);
+    }
+    phase = 'end';
+    $('endTitle').textContent = w === 0 ? '你贏了！' : w === 1 ? '電腦贏了' : '平手';
+    $('endText').textContent = `正式局：你收走 ${game.won[0].length} 片，電腦收走 ${game.won[1].length} 片`;
+    $('end').style.display = 'flex';
+  }
+  $('again').onclick = () => { $('end').style.display = 'none'; rounds = []; seedBase += 7; startRound(0); };
+
+  // ---- 鏡頭：整圈和兩邊手上的片都看得到 ----
+  let camScale = 1, shake = 0;
+  const lookAt = new THREE.Vector3(0, 0, 0.5);
+  function placeCamera(f) { camera.position.set(0, 34 * f, 20 * f); camera.lookAt(lookAt); camera.updateMatrixWorld(); }
+  function fits(f) {
+    placeCamera(f);
+    const v = new THREE.Vector3();
+    const pts = [];
+    for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; pts.push([Math.cos(a) * (K.MAT + 0.5), Math.sin(a) * (K.MAT + 0.5)]); }
+    pts.push([-9.5, -K.MAT - 7], [9.5, -K.MAT - 7], [-9.5, K.MAT + 7], [9.5, K.MAT + 7]);
+    for (const [x, y] of pts) { v.copy(V(x, y, 0)).project(camera); if (Math.abs(v.x) > 0.97 || v.y > 0.86 || v.y < -0.82) return false; }
+    return true;
+  }
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.fov = 45; camera.updateProjectionMatrix();
+    camScale = 0.6; while (!fits(camScale) && camScale < 5) camScale += 0.03;
+    cancelAim(); redraw();
+  }
+  window.addEventListener('resize', resize); resize();
+
+  function frame(now) {
+    if (anim) anim(now);
+    if (anim || holdId !== null || dirty > 0) {
+      placeCamera(camScale);
+      renderer.render(scene, camera);
+      if (dirty > 0) dirty--;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  if (debug) window.__k = {
+    get game() { return game; }, get phase() { return phase; },
+    flick(id, vx, vy) { if (phase !== 'aim' || holdId !== null) return false; doFlick(id, vx, vy); return true; },
+    ai() { return K.aiChoose(game, null, 0.9); },
+    project(x, y) { const v = V(x, y, 0).project(camera); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; },
+  };
+  startRound(0);
+})();

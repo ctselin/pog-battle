@@ -2,33 +2,25 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>尪仔標對打（試玩版）</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2420; font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; }
-  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  #hud { position: fixed; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; padding: 10px 14px; font-size: 17px; background: linear-gradient(#000a, #0000); font-weight: 700; text-shadow: 0 2px 3px #000a; pointer-events: none; }
-  #hud .me { color: #ffd86b; } #hud .cpu { color: #8fd0ff; }
-  #msg { position: fixed; left: 0; right: 0; top: 50px; color: #fff; -webkit-text-stroke: 1px #0008; text-align: center; font-size: 22px; font-weight: 900; text-shadow: 0 2px 4px #000c; pointer-events: none; transition: opacity .3s; }
-  #tip { position: fixed; left: 12px; right: 12px; bottom: 14px; padding: 6px 10px; border-radius: 10px; background: #0008; text-align: center; font-size: 15px; opacity: .85; text-shadow: 0 1px 3px #000; pointer-events: none; }
-  #power { position: fixed; left: 50%; bottom: 60px; width: 240px; height: 18px; margin-left: -120px; border-radius: 7px; background: #0006; border: 2px solid #fff8; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
-  #power i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fd36f, #ffd84a 55%, #ff6a3d 75%, #d8233a); }
-  #power b { position: absolute; top: -2px; bottom: -2px; left: 50%; width: 30%; border: 2px solid #fff; border-radius: 4px; }
-  #end { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #000a; flex-direction: column; gap: 14px; }
-  #end h1 { margin: 0; font-size: 34px; } #end p { margin: 0; font-size: 18px; }
-  #end button { font: inherit; font-size: 20px; font-weight: 800; padding: 10px 28px; border-radius: 12px; border: 0; background: #ffd86b; color: #3a2a10; }
+  html, body { margin: 0; min-height: 100%; background: #2b2420; color: #fff; font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+  main { max-width: 420px; margin: 0 auto; padding: 48px 20px; text-align: center; }
+  h1 { font-size: 36px; margin: 0 0 6px; letter-spacing: 2px; }
+  p.sub { margin: 0 0 32px; opacity: .75; }
+  a.mode { display: block; text-decoration: none; color: #3a2a10; background: #ffd86b; border-radius: 16px; padding: 18px 16px; margin: 0 0 18px; box-shadow: 0 4px 0 #b8902a; }
+  a.mode b { display: block; font-size: 24px; }
+  a.mode span { display: block; font-size: 15px; margin-top: 4px; }
+  a.mode.k { background: #8fd0ff; box-shadow: 0 4px 0 #3d86b8; color: #0e2a40; }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div id="hud"><span class="me">你 <b id="sMe">0</b></span><span id="round">第 1 局</span><span class="cpu">電腦 <b id="sCpu">0</b></span></div>
-<div id="msg"></div>
-<div id="power"><i></i><b></b></div>
-<div id="tip">按住桌面瞄準，放開就拍下去。力道停在框框裡最容易翻。</div>
-<div id="end"><h1 id="endTitle"></h1><p id="endText"></p><button id="again">再玩一場</button></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="sim.js"></script>
-<script src="designs.js"></script>
-<script src="game.js"></script>
+<main>
+  <h1>尪仔標對打</h1>
+  <p class="sub">選一種玩法，跟電腦對打</p>
+  <a class="mode k" href="press.html"><b>彈過去壓住</b><span>拉著自己的片往後彈，停下來壓住對方的就收走。先假後真：第一局熱身。</span></a>
+  <a class="mode" href="flip.html"><b>拍翻</b><span>按住瞄準、放開拍下去，把標拍翻面就收走。一場兩局。</span></a>
+</main>
 </body>
 </html>
