@@ -17,6 +17,9 @@
   scene.background = new THREE.Color('#2b2420');
   const camera = new THREE.PerspectiveCamera(45, 1, 1, 300);
   const debug = /[?&]debug/.test(location.search);
+  // 收集模式：從收集本帶過來的對戰（雙方押的 3 張），一局定輸贏
+  let match = null;
+  try { if (/[?&]match/.test(location.search)) match = JSON.parse(sessionStorage.getItem('pog-match') || 'null'); } catch (e) { match = null; }
 
   // 只在畫面有變化時才重畫（省手機電）
   let dirty = 2;
@@ -132,7 +135,9 @@
     const idx = rounds.length;
     // 每片都是不同的政治人物（從畫好頭像的人裡隨機挑）
     const ids = HEADS_DONE.slice(); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-    game = S.newGame(seedBase + idx, ids.map(cardDesign), idx % 2);   // 第一局你先，第二局電腦先
+    // 收集模式：你押的放單號（你的）、對方押的放雙號（電腦的），每片記得是哪張牌
+    const designs = match ? [0, 1, 2].flatMap(i => [match.mine[i], match.theirs[i]]).map(id => Object.assign(cardDesign(id), { card: id })) : ids.map(cardDesign);
+    game = S.newGame(seedBase + idx, designs, idx % 2);   // 第一局你先，第二局電腦先
     rounds.push(game);
     for (const m of meshes.values()) scene.remove(m);
     meshes.clear();
@@ -207,7 +212,7 @@
   // ---- 電腦 ----
   function cpuTurn() {
     phase = 'cpu';
-    const c = S.aiChoose(game, null, 0.55);
+    const c = S.aiChoose(game, null, match ? match.skill : 0.55);
     const from = { x: c.aim.x * 0.3, y: S.MAT + 4 };
     const t0 = performance.now();
     anim = now => {
@@ -276,7 +281,7 @@
           if (!game.over) return nextTurn(200);
           const leftOver = game.pogs.length;
           const lead = leftOver ? `拍數用完，桌上剩 ${leftOver} 張不算分。` : '';
-          if (rounds.length < S.ROUNDS) { say(`${lead}第 ${rounds.length} 局結束`, 1800); return setTimeout(startRound, 2000); }
+          if (!match && rounds.length < S.ROUNDS) { say(`${lead}第 ${rounds.length} 局結束`, 1800); return setTimeout(startRound, 2000); }
           if (lead) say(lead, 1600);
           setTimeout(endMatch, lead ? 1600 : 0);
         }
@@ -289,6 +294,15 @@
     const w = S.matchWinner(rounds);
     $('endTitle').textContent = w === 0 ? '你贏了！' : w === 1 ? '電腦贏了' : '平手';
     $('endText').textContent = `你翻了 ${score[0]} 張，電腦翻了 ${score[1]} 張`;
+    if (match) {                                     // 交回收集本：你翻到對方的牌就贏走；翻到自己的就拿回來
+      const g = rounds[0];
+      const res = { id: match.id, wonByMe: g.won[0].filter(p => p.owner === 1).map(p => p.design.card), wonByThem: g.won[1].filter(p => p.owner === 0).map(p => p.design.card) };
+      sessionStorage.setItem('pog-match-result', JSON.stringify(res));
+      const nm = id => Collect.byId[id].name;
+      $('endTitle').textContent = res.wonByMe.length > res.wonByThem.length ? '你贏了！' : res.wonByMe.length < res.wonByThem.length ? '電腦贏了' : '平手';
+      $('endText').innerHTML = `贏到：${res.wonByMe.map(nm).join('、') || '沒有'}<br>輸掉：${res.wonByThem.map(nm).join('、') || '沒有'}<br><small>沒翻的牌各自拿回去</small>`;
+      $('again').textContent = '回收集本'; $('again').onclick = () => { location.href = 'album.html'; };
+    }
     $('end').style.display = 'flex';
   }
   $('again').onclick = () => {
