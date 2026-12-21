@@ -129,7 +129,7 @@
           continue;
         }
         // 撞開（有點彈性）
-        const e = 0.5, jimp = (1 + e) * rel / (1 / a.mass + 1 / b.mass);
+        const e = 0.72, jimp = (1 + e) * rel / (1 / a.mass + 1 / b.mass);
         a.vx -= jimp / a.mass * nx; a.vy -= jimp / a.mass * ny;
         b.vx += jimp / b.mass * nx; b.vy += jimp / b.mass * ny;
         const push = (min - d) / 2;

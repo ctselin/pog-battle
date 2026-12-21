@@ -78,7 +78,61 @@
     reliefCache.set(key, tex);
     return tex;
   }
+  // ---- 鏤空塑膠片：用去背的圖疊好幾層做出厚度，挖空的地方是真的空 ----
+  const PLASTIC_TH = { round: 0.55, octa: 0.8, star: 0.45 };     // 塑膠比較厚
+  const plasticCache = new Map();
+  function plasticTex(src, color) {        // 把圖重新上色（保留明暗和透明）
+    const key = src + color;
+    if (plasticCache.has(key)) return plasticCache.get(key);
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const tex = new THREE.CanvasTexture(c), col = new THREE.Color(color);
+    const sc = document.createElement('canvas'); sc.width = sc.height = 512;   // 只有輪廓（下面幾層當厚度用）
+    tex.userData = { sil: new THREE.CanvasTexture(sc) };
+    const im = new Image();
+    im.onload = () => {
+      const sg = sc.getContext('2d'); sg.drawImage(im, 0, 0, 512, 512);   // 先讀透明度，再轉成黑白輪廓
+      const sd = sg.getImageData(0, 0, 512, 512), sa = sd.data;
+      for (let i = 0; i < sa.length; i += 4) { const v = sa[i + 3] > 128 ? 255 : 0; sa[i] = sa[i + 1] = sa[i + 2] = v; sa[i + 3] = 255; }
+      sg.putImageData(sd, 0, 0); tex.userData.sil.needsUpdate = true;
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0, 512, 512);
+      const d = g.getImageData(0, 0, 512, 512), a = d.data;
+      for (let i = 0; i < a.length; i += 4) {
+        const l = Math.max(a[i], a[i + 1], a[i + 2]) / 255, hi = Math.max(0, l - 0.8) * 4;   // 亮面反光留白
+        a[i] = Math.min(255, col.r * 255 * l * 1.1 + 255 * hi * 0.6);
+        a[i + 1] = Math.min(255, col.g * 255 * l * 1.1 + 255 * hi * 0.6);
+        a[i + 2] = Math.min(255, col.b * 255 * l * 1.1 + 255 * hi * 0.6);
+      }
+      g.putImageData(d, 0, 0); tex.needsUpdate = true; redraw();
+    };
+    im.src = src;
+    plasticCache.set(key, tex);
+    return tex;
+  }
+  function makePlastic(p, design) {
+    const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = PLASTIC_TH[p.kind];
+    const size = kind.r * 2.25, tex = plasticTex(design.plastic, color);
+    const holder = new THREE.Group();
+    const geo = new THREE.PlaneGeometry(size, size); geo.rotateX(-Math.PI / 2);
+    const layers = Math.max(4, Math.round(th / 0.07));
+    const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.5 });
+    for (let i = 0; i <= layers; i++) {
+      const top = i === layers;
+      const m = new THREE.Mesh(geo, top
+        ? new THREE.MeshPhongMaterial({ map: tex, alphaTest: 0.5, shininess: 120, specular: '#ffffff', side: THREE.DoubleSide })
+        : new THREE.MeshLambertMaterial({ alphaMap: tex.userData.sil, alphaTest: 0.5, color: new THREE.Color(color).multiplyScalar(0.55 + 0.3 * i / layers), side: THREE.DoubleSide }));
+      m.position.y = i / layers * th;
+      if (i === 0 || top) { m.castShadow = true; m.customDepthMaterial = depthMat; }
+      holder.add(m);
+    }
+    if (kind.shape === 'star') holder.children.forEach((m, i) => { m.rotation.z = 0.05 + i * 0.004; });  // 烤翹：有點彎
+    holder.userData.th = th;
+    scene.add(holder);
+    return holder;
+  }
+
   function makePiece(p) {
+    const designP = POG_DESIGNS[p.owner];
+    if (designP.plastic && p.kind === 'octa') return makePlastic(p, designP);   // 目前只有八角形的塑膠圖
     const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = THICK[p.kind];
     const geo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.08, bevelSegments: 2, curveSegments: 32 });
     geo.rotateX(-Math.PI / 2);
@@ -112,6 +166,17 @@
   function sound(kind, vol) {
     try {
       actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (kind === 'clack') {                         // 硬塑膠互撞：兩個高頻短音
+        for (const [fq, dl] of [[2400, 0], [3600, 0.012]]) {
+          const o = actx.createOscillator(), gn = actx.createGain();
+          o.type = 'triangle'; o.frequency.value = fq * (0.9 + Math.random() * 0.2);
+          gn.gain.setValueAtTime(0.0001, actx.currentTime + dl);
+          gn.gain.exponentialRampToValueAtTime(0.15 + vol * 0.5, actx.currentTime + dl + 0.004);
+          gn.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dl + 0.09);
+          o.connect(gn); gn.connect(actx.destination); o.start(actx.currentTime + dl); o.stop(actx.currentTime + dl + 0.1);
+        }
+        return;
+      }
       const dur = kind === 'tick' ? 0.05 : 0.2, n = actx.sampleRate * dur, buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
       for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, kind === 'tick' ? 3 : 6);
       const src = actx.createBufferSource(), f = actx.createBiquadFilter(), gn = actx.createGain();
@@ -315,8 +380,8 @@
       }
       while (ev < evs.length && evs[ev].at <= t) {
         const e = evs[ev++];
-        if (e.type === 'bump') sound('tick', Math.min(1, e.power / 40));
-        if (e.type === 'land') sound('slap', 0.35);
+        if (e.type === 'bump') { sound('clack', Math.min(1, e.power / 30)); shake = Math.max(shake, Math.min(0.5, e.power / 60)); }
+        if (e.type === 'land') { sound('clack', 0.7); shake = Math.max(shake, 0.25); }
       }
       if (t >= total) { dust.visible = false; anim = null; afterFlick(res); }
     };
@@ -387,8 +452,9 @@
 
   function frame(now) {
     if (anim) anim(now);
-    if (anim || holdId !== null || dirty > 0) {
+    if (anim || holdId !== null || dirty > 0 || shake > 0) {
       placeCamera(camScale);
+      if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.z += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - 0.03); }
       renderer.render(scene, camera);
       if (dirty > 0) dirty--;
     }
