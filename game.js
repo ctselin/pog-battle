@@ -24,6 +24,7 @@
   let grab = null;
   try { if (/[?&]grab/.test(location.search)) grab = JSON.parse(sessionStorage.getItem('pog-grab') || 'null'); } catch (e) { grab = null; }
   if (grab) match = { id: grab.id, ace: grab.ace, skill: 0.5, rival: '', mine: [], theirs: [] };
+  if (!match && !debug) { location.replace('album.html'); return; }   // 不能直接玩，要從收集本挑對手
 
   // 只在畫面有變化時才重畫（省手機電）
   let dirty = 2;

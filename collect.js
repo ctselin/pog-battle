@@ -28,7 +28,7 @@
   const ofFaction = f => ROSTER.filter(p => p.faction === f);
 
   const PACK = 3;
-  const START = 20, RIVAL_START = 20, STAKE = 3, FLOOR = 3, SWAP = 10;   // 換卡：10 張同一人換 1 張（機車人：3 張太簡單）
+  const START = 20, ZHONGLI_START = 30, RIVAL_START = 20, STAKE = 3, FLOOR = 3, SWAP = 10;   // 換卡：10 張同一人換 1 張（機車人：3 張太簡單）
   // 三個電腦對手：各自選了一個陣營，所以手上是那邊「拿到」的牌
   const RIVALS = [
     { id: 'r-blue', name: '阿明', skill: 0.35 },
@@ -75,7 +75,7 @@
   function newSave(side, seed) {
     if (!(side in FNAME)) throw new Error('沒有這個陣營');
     const r = rng(seed);
-    const s = { v: 1, side, seed, turn: 0, hand: deal(side, START, r), album: {}, rivals: {}, log: [], reward: null, secret: null, grabbed: true };   // 射牌塔先拿掉（機車人：太爛），新檔不跳
+    const s = { v: 1, side, seed, turn: 0, hand: deal(side, side === 'zhongli' ? ZHONGLI_START : START, r), album: {}, rivals: {}, log: [], reward: null, secret: null, grabbed: true };   // 射牌塔先拿掉（機車人：太爛），新檔不跳
     for (const rv of RIVALS) s.rivals[rv.id] = deal(sideOf(s, rv.id), RIVAL_START, r);
     paste(s);
     return s;

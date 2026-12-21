@@ -50,9 +50,9 @@
 <body>
 <main id="app"></main>
 <div class="panel" id="panel"><div id="panelIn"></div></div>
-<script src="collect.js?v=1221041506"></script>
-<script src="designs.js?v=1221041506"></script>
-<script src="catch.js?v=1221041506"></script>
+<script src="collect.js?v=1221042744"></script>
+<script src="designs.js?v=1221042744"></script>
+<script src="catch.js?v=1221042744"></script>
 <script>
 (function () {
   const C = window.Collect, KEY = 'pog-collect-v1', $ = id => document.getElementById(id);
@@ -125,7 +125,7 @@
         <button data-s="white">白</button>
         <button data-s="zhongli">中壢</button>
       </div>
-      <p class="row"><a href="./">回選單</a></p>`;
+`;
     for (const b of document.querySelectorAll('[data-s]')) b.onclick = () => {
       s = C.newSave(b.dataset.s, Date.now() % 1e9); save();
       // 驚喜：拿到的卡包打開，全是別邊的人
@@ -151,7 +151,7 @@
       <h2>手上的牌（${C.count(s.hand)} 張）</h2>
       <p class="mute">同一個人有 10 張，可以換 1 張收集本缺的人（點那張牌）。</p>
       <div class="grid">${handIds.map(id => card(id, { n: s.hand[id], cls: s.hand[id] >= C.SWAP && C.missing(s).length ? 'can-swap' : '' })).join('')}</div>
-      <p class="row"><a href="./">回選單</a><button class="ghost" id="reset">重新選陣營</button></p>`;
+      <p class="row"><button class="ghost" id="reset">重新選陣營</button></p>`;
     toast = '';
     for (const b of document.querySelectorAll('[data-r]')) b.onclick = () => stake(b.dataset.r);
     $('pickAce').onclick = acePanel;
