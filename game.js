@@ -130,7 +130,7 @@
   function slamFace(who) {
     handPose(who, 'hold');
     const id = aceOf(who);
-    const d = id ? Object.assign(cardDesign(id), { ring: '#c9940a', bg: '#ffe48a', name: cardDesign(id).name, key: 'ace-' + id }) : POG_SLAMMER;
+    const d = id ? Object.assign(cardDesign(id), { ring: '#c9940a', bg: '#ffe48a', name: cardDesign(id).name, key: 'ace-' + id }, aceImg(id) ? { img: aceImg(id) } : {}) : POG_SLAMMER;
     slammer.children[0].material[1] = faceMat(d);
     slammer.children[0].material[0] = goldSide;
   }

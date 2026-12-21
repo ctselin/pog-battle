@@ -1,8 +1,8 @@
 // 尪仔標圖案。img 有填就用圖檔（圓形頭像，正方形 PNG），沒有就畫暫代圖。
 // 試玩版／朋友版才放真人頭像；公開版要換成原創圖案。
 window.POG_DESIGNS = [
-  { name: '賴青得', short: '賴', ring: '#e2462f', bg: '#fff2c9', ink: '#7a1d10', img: 'art/heads/lai.png', plastic: 'art/lai-plastic.png?v=1221054020' },
-  { name: '蔡鷹聞', short: '蔡', ring: '#2f8f4e', bg: '#e6f7df', ink: '#174a28', img: 'art/tsai.png', plastic: 'art/tsai-plastic.png?v=1221054020' },
+  { name: '賴青得', short: '賴', ring: '#e2462f', bg: '#fff2c9', ink: '#7a1d10', img: 'art/heads/lai.png', plastic: 'art/lai-plastic.png?v=1221054902' },
+  { name: '蔡鷹聞', short: '蔡', ring: '#2f8f4e', bg: '#e6f7df', ink: '#174a28', img: 'art/tsai.png', plastic: 'art/tsai-plastic.png?v=1221054902' },
 ];
 window.POG_SLAMMER = { name: '王牌標', short: '王', ring: '#222', bg: '#ffd86b', ink: '#3a2a10', img: '' };
 
@@ -56,6 +56,9 @@ window.drawPogFace = function (d, size, onImg) {
   return c;
 };
 
+// 王牌版頭像：戴皇冠（art/heads-ace/，程式把阿鐵畫的皇冠戴到頭頂）
+window.aceImg = id => window.CARD_ART[id] && window.CARD_ART[id].img ? 'art/heads-ace/' + id + '.png?v=1221054902' : null;
+
 // 背面：灰紙板加一點印刷
 window.drawPogBack = function (size) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -70,12 +73,12 @@ window.drawPogBack = function (size) {
 
 // 收集模式：每張牌（政治人物）的圖。頭像畫好的才有圖，其他先用名字代替
 window.CARD_ART = {
-  lai: { plastic: 'art/lai-plastic.png?v=1221054020' },
-  tsai: { plastic: 'art/tsai-plastic.png?v=1221054020' },
+  lai: { plastic: 'art/lai-plastic.png?v=1221054902' },
+  tsai: { plastic: 'art/tsai-plastic.png?v=1221054902' },
 };
 // 頭像畫好的人（art/heads/<代號>.png）；還沒畫的就印名字
 window.HEADS_DONE = 'chiang cheng lu hsieh li chang chiangcc ko-ce han hou shen lai ho cho su chen-tf lai-jl hsiao chen-cm tsai ko huang-kc chen-sh huang-cy chang-ck kao chou chiang-hs huang-ss chen-ch'.split(' ');
-for (const id of window.HEADS_DONE) (window.CARD_ART[id] = window.CARD_ART[id] || {}).img = 'art/heads/' + id + '.png?v=1221054020';
+for (const id of window.HEADS_DONE) (window.CARD_ART[id] = window.CARD_ART[id] || {}).img = 'art/heads/' + id + '.png?v=1221054902';
 window.FACTION_COLOR = { blue: { ring: '#2f6fd8', bg: '#e3eeff', ink: '#14306b' }, green: { ring: '#2f8f4e', bg: '#e6f7df', ink: '#174a28' }, white: { ring: '#8a8f98', bg: '#f4f4f4', ink: '#33363b' } };
 window.cardDesign = function (id) {
   const p = window.Collect.byId[id], c = window.FACTION_COLOR[p.faction], art = window.CARD_ART[id] || {};
@@ -83,4 +86,4 @@ window.cardDesign = function (id) {
   return Object.assign({ name: p.name, short: p.hidden ? p.name.slice(-3, -2) : p.name[0], label: true }, c, gold, art);
 };
 // 隱藏人物（集滿才拿到）：有頭像，但不放進隨機拍翻
-for (const id of ['ma', 'lee-th', 'chen-pc', 'sun-ys']) (window.CARD_ART[id] = window.CARD_ART[id] || {}).img = 'art/heads/' + id + '.png?v=1221054020';
+for (const id of ['ma', 'lee-th', 'chen-pc', 'sun-ys']) (window.CARD_ART[id] = window.CARD_ART[id] || {}).img = 'art/heads/' + id + '.png?v=1221054902';

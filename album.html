@@ -50,9 +50,9 @@
 <body>
 <main id="app"></main>
 <div class="panel" id="panel"><div id="panelIn"></div></div>
-<script src="collect.js?v=1221054020"></script>
-<script src="designs.js?v=1221054020"></script>
-<script src="catch.js?v=1221054020"></script>
+<script src="collect.js?v=1221054902"></script>
+<script src="designs.js?v=1221054902"></script>
+<script src="catch.js?v=1221054902"></script>
 <script>
 (function () {
   const C = window.Collect, KEY = 'pog-collect-v1', $ = id => document.getElementById(id);
@@ -109,6 +109,7 @@
   function card(id, opt) {
     opt = opt || {};
     const p = C.byId[id], d = cardDesign(id);
+    if (opt.cls === 'ace' && aceImg(id)) d.img = aceImg(id);   // 王牌戴皇冠
     const img = d.img ? `background-image:url(${d.img});` : '';
     return `<div class="card${d.img ? ' img' : ''}${opt.sel ? ' sel' : ''}${opt.cls ? ' ' + opt.cls : ''}" data-id="${id}" data-i="${opt.i == null ? '' : opt.i}" style="--ring:${d.ring};--bg:${d.bg};--ink2:${d.ink};${img}">`
       + `<b>${d.short}</b><span>${p.name}</span>${opt.n > 1 ? `<i class="n">×${opt.n}</i>` : ''}<i class="k">${KICON[p.kind]}</i></div>`;
