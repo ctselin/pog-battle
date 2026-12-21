@@ -134,16 +134,16 @@
   function makePiece(p) {
     const design = POG_DESIGNS[p.owner];
     if (design.plastic && p.kind === 'octa') return makePlastic(p, design);   // 八角形：用整張鏤空圖
-    const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = PLASTIC_TH[p.kind];
+    const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = PLASTIC_TH[p.kind] * 1.6;   // 跟鏤空八角一樣厚
     const geo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.12, bevelSegments: 3, curveSegments: 32 });
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshPhongMaterial({ color, transparent: true, opacity: 0.36, shininess: 220, specular: '#ffffff', emissive: new THREE.Color(color).multiplyScalar(0.3), depthWrite: false });
     const body = new THREE.Mesh(geo, mat); body.castShadow = true;
     const holder = new THREE.Group(); holder.add(body);
     // 塑膠的厚邊：外圈亮一點的邊框，看得出是一塊有厚度的透明塑膠
-    const rimGeo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th * 0.35, bevelEnabled: false, curveSegments: 32 });
+    const rimGeo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r * 0.97), { depth: th * 0.9, bevelEnabled: false, curveSegments: 32 });
     rimGeo.rotateX(-Math.PI / 2);
-    const rim = new THREE.Mesh(rimGeo, new THREE.MeshPhongMaterial({ color: new THREE.Color(color).multiplyScalar(0.7), transparent: true, opacity: 0.3, shininess: 200, specular: '#ffffff' }));
+    const rim = new THREE.Mesh(rimGeo, new THREE.MeshPhongMaterial({ color: new THREE.Color(color).multiplyScalar(0.6), transparent: true, opacity: 0.55, shininess: 200, specular: '#ffffff' }));
     holder.add(rim);
     if (!design.plastic) {                                 // 還沒有圖：上面壓一圈浮雕紋路，像塑膠模具
       const ringGeo = new THREE.RingGeometry(kind.r * 0.55, kind.r * 0.68, 40);
@@ -367,7 +367,7 @@
         const h = meshes.get(a.id); if (!h) continue;
         const b = B.find(q => q.id === a.id) || a;
         const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
-        let z = (a.z + (b.z - a.z) * k) * 3.2 + (a.top ? 0.4 : 0);
+        let z = (a.z + (b.z - a.z) * k) * 3.2 + (a.top ? 1.1 : 0);
         h.quaternion.identity();
         if (a.id === res.pieceId) {
           const flyK = landIdx > 0 ? Math.min(1, t / at[landIdx]) : 1;
@@ -406,7 +406,7 @@
     if (mineGot) { text = `${name}壓住了！收走 ${mineGot} 片`; sound('slap', 0.8); }
     else if (theyGot) text = `撞過去反被壓了 ${theyGot} 片`;
     else if (res.out.includes(res.pieceId)) text = `${name}彈出界，回到手上`;
-    else if (res.events.some(e => e.type === 'ride')) text = `${name}爬上去了…但沒壓住`;
+    else if (res.events.some(e => e.type === 'slideoff')) text = `${name}爬上去了…又滑下來`;
     else if (res.events.some(e => e.type === 'bump')) text = `${name}撞開了，沒壓到`;
     else text = `${name}沒碰到`;
     say(text, 1500); hud();

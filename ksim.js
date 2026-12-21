@@ -6,7 +6,9 @@
   const MAX_SPEED = 75;      // 彈得最快
   const DT = 1 / 120;
   const MAX_TURNS = 20;      // 一局兩人合計最多幾彈
-  const COVER = 0.55;        // 重疊超過小的那片半徑的幾成，算「壓住」
+  const COVER = 0.55;        // （舊規則，留給檢查用）
+  const NOISE = 2.0;          // 手抖、落地偏的整體倍數（有壓到就算，所以要更難停到對方身上）
+  const REST = 0.9;          // 中心點落在對方片半徑的 9 成以內，站得住＝壓住
   const RIDE_BASE = 26;      // 撞上去時超過這個速度才滑得上去（再乘厚薄、除以翹度）
   // 「摳一下會跳」：放開後片先跳起來飛一段，落地才開始滑；落地會掉速、會偏
   const HOP_T = (v, k) => (0.06 + v * 0.0022) * k.curl;            // 空中幾秒（翹的跳比較久）
@@ -14,9 +16,9 @@
 
   // 三種 K 片，兩邊一樣。強項和代價都有。
   const KINDS = {
-    round: { name: '圓片', shape: 'round', r: 2.6, mass: 1.0, thick: 1.0, curl: 1.0, wobble: 1.0, note: '普通，最好控制' },
-    octa:  { name: '厚八角', shape: 'octa', r: 2.8, mass: 1.5, thick: 1.3, curl: 0.8, wobble: 0.8, note: '很難被壓，撞人很痛；跳得低，自己較難壓上別人' },
-    star:  { name: '烤翹星', shape: 'star', r: 2.4, mass: 0.75, thick: 0.85, curl: 1.5, wobble: 1.4, note: '輕輕摳就跳很遠、能跳過擋路的片；但落點最不穩，又輕又容易被壓' },
+    round: { seat: 0.9, name: '圓片', shape: 'round', r: 2.6, mass: 1.0, thick: 1.0, curl: 1.0, wobble: 1.0, note: '普通，最好控制' },
+    octa:  { seat: 0.8, name: '厚八角', shape: 'octa', r: 2.8, mass: 1.5, thick: 1.3, curl: 0.8, wobble: 0.8, note: '很難被壓，撞人很痛；跳得低，自己較難壓上別人' },
+    star:  { seat: 1.08, name: '烤翹星', shape: 'star', r: 2.4, mass: 0.75, thick: 0.85, curl: 1.5, wobble: 1.4, note: '輕輕摳就跳很遠、能跳過擋路的片；但落點最不穩，又輕又容易被壓' },
   };
   const LINEUP = ['round', 'octa', 'star'];
 
@@ -68,10 +70,10 @@
     if (sp > MAX_SPEED) { vx *= MAX_SPEED / sp; vy *= MAX_SPEED / sp; }
     // 人手（指甲）摳出去的誤差：越大力、越翹，偏得越多
     const v0 = Math.hypot(vx, vy), noisy = g.noise !== false;
-    const jitter = noisy ? gauss(g.r) * (0.03 + v0 * 0.0018) * p.wobble : 0;
+    const jitter = noisy ? gauss(g.r) * (0.03 + v0 * 0.0018) * p.wobble * NOISE : 0;
     const ca = Math.cos(jitter), sa = Math.sin(jitter);
     [vx, vy] = [vx * ca - vy * sa, vx * sa + vy * ca];
-    const hopT = HOP_T(v0, p) * (noisy ? 1 + gauss(g.r) * 0.2 * p.wobble : 1);
+    const hopT = HOP_T(v0, p) * (noisy ? 1 + gauss(g.r) * 0.2 * p.wobble * NOISE : 1);
     const hopH = 0.6 + v0 * 0.03 * p.curl;
     p.vx = vx; p.vy = vy;
     const riding = new Map();          // 正在「爬上去」的兩片，不互撞：key → 在上面那片的 id
@@ -85,7 +87,7 @@
       if (airborne && t >= hopT) {                     // 落地
         airborne = false;
         const keep = LAND_KEEP * (noisy ? 1 + gauss(g.r) * 0.14 * p.wobble : 1);
-        const bend = noisy ? gauss(g.r) * 0.15 * p.wobble : 0, cb = Math.cos(bend), sb = Math.sin(bend);
+        const bend = noisy ? gauss(g.r) * 0.15 * p.wobble * NOISE : 0, cb = Math.cos(bend), sb = Math.sin(bend);
         [p.vx, p.vy] = [(p.vx * cb - p.vy * sb) * keep, (p.vx * sb + p.vy * cb) * keep];
         events.push({ t, type: 'land', id: p.id });
         for (const q of live()) {                       // 直接落在別片上面
@@ -149,16 +151,28 @@
     const out = [];
     for (const q of table(g)) if (Math.hypot(q.x, q.y) > MAT) { q.onTable = false; out.push(q.id); }
 
-    // 結算「壓住」：剛彈的那片（和這一彈中爬上別人的）停在對方的片上面
+    // 結算「壓住」：剛彈的那片（和這一彈中爬上別人的）停在對方的片上面。
+    // 現實規則：停下來時壓在對方片上，壓到一點點也算
     const gained = [];               // { id, by }：哪片被誰收走
     const toppers = new Set([p.id, ...events.filter(e => e.type === 'ride').map(e => e.id)]);
+    let slid = false;
     for (const tid of toppers) {
       const t = g.pieces.find(q => q.id === tid);
       if (!t.onTable) continue;
       for (const u of table(g)) {
-        if (u.owner === t.owner || u === t || u.captured) continue;
-        const d = Math.hypot(u.x - t.x, u.y - t.y), overlap = t.r + u.r - d;
-        if (overlap > COVER * Math.min(t.r, u.r) * 2) { u.captured = true; u.onTable = false; g.won[t.owner].push(u); gained.push({ id: u.id, by: t.owner }); }
+        if (u === t || u.captured) continue;
+        let dx = t.x - u.x, dy = t.y - u.y; const d = Math.hypot(dx, dy);
+        if (d >= t.r + u.r) continue;                                  // 沒碰到
+        if (u.owner !== t.owner) {                                      // 有壓到就算（現實規則）
+          u.captured = true; u.onTable = false; g.won[t.owner].push(u); gained.push({ id: u.id, by: t.owner });
+        }
+      }
+    }
+    if (slid) {                                                         // 補幾格滑下來的畫面
+      const last = frames[frames.length - 1];
+      for (let i = 1; i <= 8; i++) {
+        const k = i / 8;
+        frames.push(last.map(f => { const q = g.pieces.find(x => x.id === f.id); return q ? { id: f.id, x: f.x + (q.x - f.x) * k, y: f.y + (q.y - f.y) * k, top: f.top && k < 0.5, z: 0 } : f; }));
       }
     }
     // 被收走的片不屬於任何人了
@@ -220,6 +234,6 @@
   // 先假後真：第一局熱身不算，第二局才算。熱身輸的人第二局先彈（平手由電腦先）。
   function realStarter(warmup) { const w = winner(warmup); return w === 0 ? 1 : 0; }
 
-  const api = { MAT, FRICTION, MAX_SPEED, MAX_TURNS, COVER, RIDE_BASE, KINDS, LINEUP, HOME, rng, newGame, flick, speedFor, HOP_T, LAND_KEEP, winner, aiChoose, stopDist, launchSpot, realStarter, hand, table };
+  const api = { MAT, FRICTION, MAX_SPEED, MAX_TURNS, COVER, REST, RIDE_BASE, KINDS, LINEUP, HOME, rng, newGame, flick, speedFor, HOP_T, LAND_KEEP, winner, aiChoose, stopDist, launchSpot, realStarter, hand, table };
   if (typeof module !== 'undefined') module.exports = api; else root.KSim = api;
 })(this);
