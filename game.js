@@ -56,7 +56,29 @@
   // 標的模型：同一種圖案共用材質，不會每局越積越多
   const backMat = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(drawPogBack(256)) });
   const sideMat = new THREE.MeshLambertMaterial({ color: '#d9d2c2' });
-  const thinGeo = new THREE.CylinderGeometry(R, R, 0.16, 48), thickGeo = new THREE.CylinderGeometry(R, R, 0.5, 48);
+  // 紙板尪仔標：邊緣是一圈圓鋸齒（像古早尪仔標的花邊）
+  function scallopGeo(depth) {
+    const shape = new THREE.Shape(), N = 28, STEPS = N * 8;
+    for (let i = 0; i <= STEPS; i++) {
+      const a = i / STEPS * Math.PI * 2, rr = R * (0.955 + 0.045 * Math.abs(Math.cos(a * N / 2)));
+      const x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+      i ? shape.lineTo(x, y) : shape.moveTo(x, y);
+    }
+    const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 1 });
+    // 正反兩面的貼圖座標換成 0~1；正反兩面分開材質（側邊 0、正面 1、背面 2）
+    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    const caps = geo.groups[0], half = caps.count / 2;
+    for (let i = caps.start; i < caps.start + caps.count; i++) uv.setXY(i, (pos.getX(i) + R) / (2 * R), (pos.getY(i) + R) / (2 * R));
+    const sides = geo.groups[1];
+    geo.clearGroups();
+    geo.addGroup(caps.start, half, 2);            // 底面＝背面
+    geo.addGroup(caps.start + half, half, 1);     // 頂面＝正面
+    geo.addGroup(sides.start, sides.count, 0);
+    geo.rotateX(-Math.PI / 2); geo.translate(0, -depth / 2, 0);
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const thinGeo = scallopGeo(0.16), thickGeo = scallopGeo(0.5);
   const FACE_TURN = Math.PI / 2;
   const faceMats = new Map();
   function faceMat(design) {

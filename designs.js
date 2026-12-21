@@ -1,8 +1,8 @@
 // 尪仔標圖案。img 有填就用圖檔（圓形頭像，正方形 PNG），沒有就畫暫代圖。
 // 試玩版／朋友版才放真人頭像；公開版要換成原創圖案。
 window.POG_DESIGNS = [
-  { name: '賴清德', short: '賴', ring: '#e2462f', bg: '#fff2c9', ink: '#7a1d10', img: 'art/lai.png', plastic: 'art/lai-plastic.png?v=1221023338' },
-  { name: '蔡英文', short: '蔡', ring: '#2f8f4e', bg: '#e6f7df', ink: '#174a28', img: 'art/tsai.png', plastic: 'art/tsai-plastic.png?v=1221023338' },
+  { name: '賴清德', short: '賴', ring: '#e2462f', bg: '#fff2c9', ink: '#7a1d10', img: 'art/lai.png', plastic: 'art/lai-plastic.png?v=1221024856' },
+  { name: '蔡英文', short: '蔡', ring: '#2f8f4e', bg: '#e6f7df', ink: '#174a28', img: 'art/tsai.png', plastic: 'art/tsai-plastic.png?v=1221024856' },
 ];
 window.POG_SLAMMER = { name: '王牌標', short: '王', ring: '#222', bg: '#ffd86b', ink: '#3a2a10', img: '' };
 
@@ -13,6 +13,19 @@ window.drawPogFace = function (d, size, onImg) {
   const ring = () => {
     g.lineWidth = size * 0.07; g.strokeStyle = d.ring; g.beginPath(); g.arc(m, m, m - size * 0.04, 0, 7); g.stroke();
     g.lineWidth = size * 0.015; g.strokeStyle = '#fff'; g.beginPath(); g.arc(m, m, m - size * 0.09, 0, 7); g.stroke();
+  };
+  // 古早尪仔標四周的小白圈記號（愛心、剪刀石頭布、象棋字、生肖），每張隨機
+  const SYMS = ['♥', '✌', '✊', '✋', '★', '士', '象', '車', '馬', '炮', '鼠', '牛', '虎', '兔', '龍'];
+  const pick = [0, 1, 2, 3].map(() => SYMS[Math.floor(Math.random() * SYMS.length)]);
+  const marks = () => {
+    [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy], i) => {
+      if (dy === 1 && d.img) return;                      // 下面有名字帶，不放
+      const x = m + dx * m * 0.7, y = m + dy * m * 0.7, r = size * 0.075;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      g.fillStyle = /[♥]/.test(pick[i]) ? '#e0245e' : '#2a7de1';
+      g.font = `900 ${size * 0.09}px "Microsoft JhengHei", "Noto Sans TC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(pick[i], x, y + size * 0.005);
+    });
   };
   g.fillStyle = d.bg; g.fillRect(0, 0, size, size);
   // 放射線底紋，像古早尪仔標
@@ -36,7 +49,7 @@ window.drawPogFace = function (d, size, onImg) {
       g.fillStyle = d.ring; g.fillRect(0, size * 0.76, size, size * 0.14);
       g.fillStyle = '#fff'; g.font = `900 ${size * 0.1}px "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
       g.fillText(d.name, m, size * 0.835);
-      g.restore(); ring(); onImg && onImg();
+      g.restore(); ring(); marks(); onImg && onImg();
     };
     im.src = d.img;
   }

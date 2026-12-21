@@ -1,7 +1,7 @@
 // K片：用手指把自己的 K 片彈出去，停下來壓住對方的 K 片就贏走。
 // 純計算（瀏覽器和 node 測試共用）。單位公分、秒；桌面 x 右、y 往畫面上方。
 (function (root) {
-  const MAT = 15;            // 場地半徑，外圍一圈牆，撞到會彈回來
+  const MAT = 19;            // 場地半徑，外圍一圈牆，撞到會彈回來（機車人：範圍大一點，15→19）
   const WALL_E = 0.6;        // 撞牆反彈剩幾成
   const FRICTION = 60;       // 在桌上滑的減速度
   const MAX_SPEED = 75;      // 彈得最快
@@ -36,7 +36,7 @@
   function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r()); }
 
   // 每人的發射點：你在下面，電腦在上面
-  const HOME = [{ x: 0, y: -MAT + 3.5 }, { x: 0, y: MAT - 3.5 }];
+  const HOME = [{ x: 0, y: -11.5 }, { x: 0, y: 11.5 }];   // 離中間的距離不變，場地變大是四周多出空間
 
   // 開局：雙方各 3 片在手上。後手先放一片在中間當「底」，先手開始彈。
   function newGame(seed, starter, designs) {
