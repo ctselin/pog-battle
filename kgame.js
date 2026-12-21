@@ -130,20 +130,22 @@
     return holder;
   }
 
+  // 全部用厚塑膠片：電腦有塑膠圖；你這邊先不放圖（等賴清德塑膠片）
   function makePiece(p) {
-    const designP = POG_DESIGNS[p.owner];
-    if (designP.plastic && p.kind === 'octa') return makePlastic(p, designP);   // 目前只有八角形的塑膠圖
-    const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = THICK[p.kind];
-    const geo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.08, bevelSegments: 2, curveSegments: 32 });
+    const design = POG_DESIGNS[p.owner];
+    if (design.plastic && p.kind === 'octa') return makePlastic(p, design);   // 八角形：用整張鏤空圖
+    const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = PLASTIC_TH[p.kind];
+    const geo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.12, bevelSegments: 3, curveSegments: 32 });
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshPhongMaterial({ color, transparent: true, opacity: 0.8, shininess: 90, specular: '#ffffff' });
+    const mat = new THREE.MeshPhongMaterial({ color, transparent: true, opacity: 0.72, shininess: 140, specular: '#ffffff' });
     const body = new THREE.Mesh(geo, mat); body.castShadow = true;
     const holder = new THREE.Group(); holder.add(body);
-    const design = POG_DESIGNS[p.owner];
-    if (design.img) {
-      const dr = kind.shape === 'star' ? kind.r * 0.62 : kind.r * 0.82;
-      const decal = new THREE.Mesh(new THREE.CircleGeometry(dr, 32), new THREE.MeshBasicMaterial({ map: relief(design, color), transparent: true, depthWrite: false }));
-      decal.rotation.x = -Math.PI / 2; decal.position.y = th + 0.06; holder.add(decal);
+    if (design.plastic) {                                  // 圓片、星片：從塑膠圖裁出臉，貼在上面
+      const dr = kind.shape === 'star' ? kind.r * 0.6 : kind.r * 0.85;
+      const cg = new THREE.CircleGeometry(dr, 40), uv = cg.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * 0.62, 0.53 + (uv.getY(i) - 0.5) * 0.62);
+      const decal = new THREE.Mesh(cg, new THREE.MeshPhongMaterial({ map: plasticTex(design.plastic, color), transparent: true, alphaTest: 0.3, shininess: 120, specular: '#ffffff', depthWrite: false }));
+      decal.rotation.x = -Math.PI / 2; decal.position.y = th + 0.1; holder.add(decal);
     }
     if (kind.shape === 'star') body.rotation.z = 0.06;   // 烤翹的：稍微翹起來
     holder.userData.th = th;
