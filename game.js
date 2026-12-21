@@ -20,6 +20,10 @@
   // 收集模式：從收集本帶過來的對戰（雙方押的 3 張），一局定輸贏
   let match = null;
   try { if (/[?&]match/.test(location.search)) match = JSON.parse(sessionStorage.getItem('pog-match') || 'null'); } catch (e) { match = null; }
+  // 搶牌堆：開檔第一次，桌上一疊別邊的人，你拍 3 下，翻的都歸你
+  let grab = null;
+  try { if (/[?&]grab/.test(location.search)) grab = JSON.parse(sessionStorage.getItem('pog-grab') || 'null'); } catch (e) { grab = null; }
+  if (grab) match = { id: grab.id, ace: grab.ace, skill: 0.5, rival: '', mine: [], theirs: [] };
 
   // 只在畫面有變化時才重畫（省手機電）
   let dirty = 2;
@@ -85,13 +89,14 @@
   const FACE_TURN = 0;                 // 頭像正對玩家（原本轉了 90 度）
   const faceMats = new Map();
   function faceMat(design) {
-    if (!faceMats.has(design.name)) {
+    const key = design.key || design.name;
+    if (!faceMats.has(key)) {
       let tex;
       const cv = drawPogFace(design, 256, () => { tex.needsUpdate = true; redraw(); });
       tex = new THREE.CanvasTexture(cv);
-      faceMats.set(design.name, new THREE.MeshLambertMaterial({ map: tex }));
+      faceMats.set(key, new THREE.MeshLambertMaterial({ map: tex }));
     }
-    return faceMats.get(design.name);
+    return faceMats.get(key);
   }
   function makePog(design, thick) {
     const mesh = new THREE.Mesh(thick ? thickGeo : thinGeo, [sideMat, faceMat(design), backMat]);
@@ -106,6 +111,30 @@
   const slammer = makePog(POG_SLAMMER, true);
   slammer.children[0].rotation.y = FACE_TURN;
   slammer.visible = false;
+  // 王牌：玩家在收集本指定的那張；電腦用它手上最多的那張。沒有就用王牌標
+  let myAce = match ? match.ace : null;
+  if (!match) try { myAce = (JSON.parse(localStorage.getItem('pog-collect-v1') || 'null') || {}).ace || null; } catch (e) { }
+  const aceOf = who => { const id = who === 0 ? myAce : match && match.rivalAce; return id && Collect.byId[id] ? id : null; };
+  // 王牌一律金色：外框、底色、側邊都是金的
+  const goldSide = new THREE.MeshPhongMaterial({ color: '#d4a017', specular: '#fff3b0', shininess: 90, emissive: '#3a2600' });
+  function slamFace(who) {
+    const id = aceOf(who);
+    const d = id ? Object.assign(cardDesign(id), { ring: '#c9940a', bg: '#ffe48a', name: cardDesign(id).name, key: 'ace-' + id }) : POG_SLAMMER;
+    slammer.children[0].material[1] = faceMat(d);
+    slammer.children[0].material[0] = goldSide;
+  }
+  if (window.speechSynthesis) speechSynthesis.getVoices();   // 先載入聲音，第一拍才不會用錯口音
+  // 拍下去喊「去吧！○○○！」
+  function shout(who) {
+    const id = aceOf(who);
+    if (!id || !window.speechSynthesis) return;
+    const cp = (window.CATCH || {})[id];                     // 有口頭禪就喊口頭禪，沒有就喊「去吧！名字！」
+    const u = new SpeechSynthesisUtterance(cp && cp.length ? cp[Math.floor(Math.random() * cp.length)] : `去吧！${Collect.byId[id].name}！`);
+    u.lang = 'zh-TW'; u.rate = 1.15; u.pitch = who === 0 ? 1.2 : 0.8;
+    const vs = speechSynthesis.getVoices(), tw = vs.filter(x => /zh[-_]TW/i.test(x.lang)), zh = tw.length ? tw : vs.filter(x => /^zh/i.test(x.lang));
+    if (zh.length) u.voice = zh[who === 0 ? 0 : Math.min(1, zh.length - 1)];   // 你跟電腦不同聲音
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
   const aimRing = new THREE.Mesh(new THREE.RingGeometry(R * 0.92, R * 1.05, 48), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.8 }));
   aimRing.rotation.x = -Math.PI / 2; aimRing.position.y = 0.05; aimRing.visible = false; scene.add(aimRing);
 
@@ -128,7 +157,7 @@
 
   function showRound() {
     const left = S.MAX_TURNS - game.turnCount;
-    $('round').textContent = `第 ${rounds.length} 局・剩 ${left} 拍`;
+    $('round').textContent = grab ? `搶牌堆・剩 ${game.maxTurns - game.turnCount} 拍` : `第 ${rounds.length} 局・剩 ${left} 拍`;
   }
 
   function startRound() {
@@ -136,8 +165,8 @@
     // 每片都是不同的政治人物（從畫好頭像的人裡隨機挑）
     const ids = HEADS_DONE.slice(); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
     // 收集模式：你押的放單號（你的）、對方押的放雙號（電腦的），每片記得是哪張牌
-    const designs = match ? [0, 1, 2].flatMap(i => [match.mine[i], match.theirs[i]]).map(id => Object.assign(cardDesign(id), { card: id })) : ids.map(cardDesign);
-    game = S.newGame(seedBase + idx, designs, idx % 2);   // 第一局你先，第二局電腦先
+    const designs = grab ? grab.pile.map(id => Object.assign(cardDesign(id), { card: id })) : match ? [0, 1, 2].flatMap(i => [match.mine[i], match.theirs[i]]).map(id => Object.assign(cardDesign(id), { card: id })) : ids.map(cardDesign);
+    game = S.newGame(seedBase + idx, designs, idx % 2, grab ? { n: grab.pile.length, solo: true, maxTurns: Collect.GRAB_TURNS } : null);   // 第一局你先，第二局電腦先
     rounds.push(game);
     for (const m of meshes.values()) scene.remove(m);
     meshes.clear();
@@ -147,7 +176,7 @@
       meshes.set(p.id, h);
     }
     showRound();
-    say(idx === 0 ? '你先拍！' : '這局電腦先拍', 1400);
+    say(grab ? '搶牌堆！拍 3 下，翻過來的都是你的' : idx === 0 ? '你先拍！' : '這局電腦先拍', 2000);
     redraw();
     nextTurn(700);
   }
@@ -213,6 +242,7 @@
   function cpuTurn() {
     phase = 'cpu';
     const c = S.aiChoose(game, null, match ? match.skill : 0.55);
+    slamFace(1);
     const from = { x: c.aim.x * 0.3, y: S.MAT + 4 };
     const t0 = performance.now();
     anim = now => {
@@ -223,6 +253,7 @@
   }
 
   function setSlammer(x, y, z) {
+    if (!slammer.visible) slamFace(game.turn);        // 拿起來那一刻就換成這回合的王牌（原本要打下去才換）
     slammer.visible = true; slammer.position.copy(V(x, y, z));
     aimRing.visible = true; aimRing.position.set(x, 0.05, -y);
   }
@@ -232,6 +263,7 @@
     phase = 'strike';
     const res = S.strike(game, a, pw);
     const who = game.turn;
+    slamFace(who); shout(who);
     const t0 = performance.now(), drop = 110;
     if (!slammer.visible) setSlammer(a.x, a.y, 3);
     const z0 = slammer.position.y;
@@ -294,13 +326,24 @@
     const w = S.matchWinner(rounds);
     $('endTitle').textContent = w === 0 ? '你贏了！' : w === 1 ? '電腦贏了' : '平手';
     $('endText').textContent = `你翻了 ${score[0]} 張，電腦翻了 ${score[1]} 張`;
+    if (grab) {
+      const got = rounds[0].won[0].map(p => p.design.card);
+      sessionStorage.setItem('pog-grab-result', JSON.stringify({ id: grab.id, got }));
+      $('endTitle').textContent = got.length ? `搶到 ${got.length} 張！` : '一張都沒翻到…';
+      $('endText').innerHTML = got.map(id => Collect.byId[id].name).join('、') || '沒關係，去跟別人打拍翻贏回來';
+      $('again').textContent = '回收集本'; $('again').onclick = () => { location.href = 'album.html'; };
+      $('end').style.display = 'flex'; return;
+    }
     if (match) {                                     // 交回收集本：你翻到對方的牌就贏走；翻到自己的就拿回來
       const g = rounds[0];
-      const res = { id: match.id, wonByMe: g.won[0].filter(p => p.owner === 1).map(p => p.design.card), wonByThem: g.won[1].filter(p => p.owner === 0).map(p => p.design.card) };
+      // 誰翻得多誰贏（翻到自己的也算），贏的人回收集本抽一包卡包
+      const winner = g.won[0].length > g.won[1].length ? 0 : g.won[0].length < g.won[1].length ? 1 : null;
+      const res = { id: match.id, winner, wonByMe: g.won[0].filter(p => p.owner === 1).map(p => p.design.card), wonByThem: g.won[1].filter(p => p.owner === 0).map(p => p.design.card) };
       sessionStorage.setItem('pog-match-result', JSON.stringify(res));
       const nm = id => Collect.byId[id].name;
-      $('endTitle').textContent = res.wonByMe.length > res.wonByThem.length ? '你贏了！' : res.wonByMe.length < res.wonByThem.length ? '電腦贏了' : '平手';
-      $('endText').innerHTML = `贏到：${res.wonByMe.map(nm).join('、') || '沒有'}<br>輸掉：${res.wonByThem.map(nm).join('、') || '沒有'}<br><small>沒翻的牌各自拿回去</small>`;
+      $('endTitle').textContent = winner === 0 ? '你贏了！' : winner === 1 ? `${match.rival}贏了` : '平手';
+      $('endText').innerHTML = `你翻了 ${g.won[0].length} 張，${match.rival}翻了 ${g.won[1].length} 張<br>贏到：${res.wonByMe.map(nm).join('、') || '沒有'}<br>輸掉：${res.wonByThem.map(nm).join('、') || '沒有'}<br>`
+        + (winner === 0 ? '<b>🎁 回收集本拆卡包（3 張）！</b>' : winner === 1 ? `<small>${match.rival}抽走一包卡包</small>` : '<small>平手，沒有卡包</small>');
       $('again').textContent = '回收集本'; $('again').onclick = () => { location.href = 'album.html'; };
     }
     $('end').style.display = 'flex';

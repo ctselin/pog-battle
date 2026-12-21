@@ -22,8 +22,10 @@
   .card b { font-size: 22px; } .card span { font-size: 11px; }
   .card.img b, .card.img span { background: #ffffffd0; border-radius: 6px; padding: 0 3px; }
   .card.img b { display: none; }
+  .card.img { background-size: 92%; background-position: center 18%; background-repeat: no-repeat; }
+  .card.img span { position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); white-space: nowrap; font-size: 10px; padding: 0 4px; background: var(--ring); color: #fff; border-radius: 6px; }   /* 名字放最下面，不擋眼睛 */
   .card .n { position: absolute; right: -4px; top: -4px; background: #e0245e; color: #fff; border-radius: 10px; font-size: 12px; padding: 1px 6px; }
-  .card .k { position: absolute; left: -2px; bottom: -2px; font-size: 13px; background: #000a; color: #fff; border-radius: 8px; padding: 0 4px; }
+  .card .k { position: absolute; left: -2px; top: -2px; font-size: 13px; background: #000a; color: #fff; border-radius: 8px; padding: 0 4px; }
   .card.empty { --ring: #ffffff33; --bg: #ffffff10; color: #ffffff66; border-style: dashed; }
   .card.sel { outline: 4px solid #ffd86b; outline-offset: 2px; transform: translateY(-3px); }
   .card.back { --ring: #6d665a; --bg: #b9b2a4; color: #6d665a; }
@@ -35,19 +37,27 @@
   .vs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 320px; }
   .flip { animation: flip .5s ease; } @keyframes flip { from { transform: rotateY(90deg); } to { transform: none; } }
   .toast { background: #ffd86b; color: var(--ink); border-radius: 12px; padding: 10px 12px; font-weight: 700; margin: 10px 0; }
+  .pack { width: 150px; height: 200px; margin: 20px auto; border-radius: 14px; background: linear-gradient(135deg, #ff4d6d, #ffd86b 50%, #4dabf7); display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 900; color: #fff; text-shadow: 0 2px 6px #0008; box-shadow: 0 8px 30px #ffd86b66; cursor: pointer; animation: wob 1.2s ease-in-out infinite; }
+  @keyframes wob { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) scale(1.04); } }
+  .pack.rip { animation: rip .4s ease forwards; } @keyframes rip { to { transform: scale(1.4); opacity: 0; } }
+  .card.new { animation: pop .5s ease both; } @keyframes pop { from { transform: rotateY(90deg) scale(.6); } to { transform: none; } }
+  .card .tag { position: absolute; left: 50%; bottom: -18px; transform: translateX(-50%); white-space: nowrap; font-size: 11px; background: #ffd86b; color: var(--ink); border-radius: 6px; padding: 0 4px; }
+  .card.ace { --ring: #c9940a !important; --bg: #ffe48a !important; box-shadow: 0 0 12px #ffd86b; }
+  .card.secret { box-shadow: 0 0 14px #ffd86b; } .card.empty.secret { border-color: #ffd86b88; color: #ffd86b; }
   .reward { background: linear-gradient(90deg, #ffd86b, #ff9f43); color: var(--ink); border-radius: 12px; padding: 12px; font-weight: 900; font-size: 18px; text-align: center; }
 </style>
 </head>
 <body>
 <main id="app"></main>
 <div class="panel" id="panel"><div id="panelIn"></div></div>
-<script src="collect.js?v=1221033803"></script>
-<script src="designs.js?v=1221033803"></script>
+<script src="collect.js?v=1221041506"></script>
+<script src="designs.js?v=1221041506"></script>
+<script src="catch.js?v=1221041506"></script>
 <script>
 (function () {
   const C = window.Collect, KEY = 'pog-collect-v1', $ = id => document.getElementById(id);
   const KICON = { round: '●', octa: '⯃', star: '★' }, KNAME = { round: '圓片', octa: '厚八角', star: '烤翹星' };
-  let s = null, toast = '';
+  let s = null, toast = '', packToOpen = null;
   try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
   const save = () => localStorage.setItem(KEY, JSON.stringify(s));
   // 名單換過人：舊存檔裡已經不在名單上的牌拿掉（換成同陣營的新人）
@@ -62,15 +72,39 @@
   try {
     const res = JSON.parse(sessionStorage.getItem('pog-match-result') || 'null');
     if (s && s.pending && res && res.id === s.pending.id) {
-      const out = C.settle(s, s.pending.rival, s.pending.mine, s.pending.theirs, res.wonByMe, res.wonByThem);
+      const out = C.settle(s, s.pending.rival, s.pending.mine, s.pending.theirs, res.wonByMe, res.wonByThem, res.winner);
+      const rvName = C.RIVALS.find(r => r.id === s.pending.rival).name;
+      if (out.pack.length) packToOpen = { ids: out.pack, pasted: out.pasted.slice() };
       const nm = id => C.byId[id].name;
       toast = `這場贏到：${res.wonByMe.map(nm).join('、') || '沒有'}；輸掉：${res.wonByThem.map(nm).join('、') || '沒有'}。`
         + (out.pasted.length ? ` 貼進收集本：${out.pasted.map(nm).join('、')}！` : '')
-        + (out.gift ? ` 手上牌太少，老闆送你 ${out.gift} 張。` : '');
+        + (out.gift ? ` 手上牌太少，老闆送你 ${out.gift} 張。` : '')
+        + (res.winner === 1 ? ` ${rvName}贏了，抽走一包卡包。` : '');
       s.pending = null; save();
     }
     sessionStorage.removeItem('pog-match-result');
   } catch (e) { }
+  // 搶牌堆回來：搶到的進手上（只算一次）
+  try {
+    const gr = JSON.parse(sessionStorage.getItem('pog-grab-result') || 'null');
+    if (s && s.grabbed === false && gr && s.grabPileId === gr.id) {
+      const pasted = C.grabDone(s, s.grabPile, gr.got);
+      const nm = id => C.byId[id].name;
+      toast = gr.got.length ? `搶牌堆搶到 ${gr.got.length} 張：${gr.got.map(nm).join('、')}！` + (pasted.length ? ` 貼進收集本：${pasted.map(nm).join('、')}！` : '') : '搶牌堆一張都沒翻到，去跟別人打吧！';
+      save();
+    }
+    sessionStorage.removeItem('pog-grab-result');
+  } catch (e) { }
+  function showGrab(lead) {
+    panel(`<h2>先來射牌塔！</h2>${lead ? `<p>${lead}</p>` : ''}<p class="mute">你手上才 ${C.count(s.hand)} 張。桌上疊了一座 ${C.GRAB} 張的牌塔，射 ${C.GRAB_TURNS} 發，打飛出來的都歸你。</p>
+      <div class="pack" style="animation:none">牌塔<br>${C.GRAB} 張</div><p class="row"><button id="grabGo">去搶！</button></p>`);
+    $('grabGo').onclick = goGrab;
+  }
+  function goGrab() {
+    if (!s.grabPile) { s.grabPile = C.grabPile(s, C.rng(Date.now() % 1e9)); s.grabPileId = 'g' + Date.now(); save(); }
+    sessionStorage.setItem('pog-grab', JSON.stringify({ id: s.grabPileId, pile: s.grabPile, ace: ace() }));
+    location.href = 'tower.html';
+  }
 
   function card(id, opt) {
     opt = opt || {};
@@ -84,36 +118,43 @@
 
   function chooseSide() {
     $('app').innerHTML = `<h1>收集本</h1>
-      <p class="mute">先選一邊。選了以後，<b>手上拿到的是另外兩邊的人</b>，要去跟別人對戰，把自己這邊的 10 個人贏回來貼進收集本。<br>選「中壢」三邊都拿，但要集滿全部 30 人。</p>
+      <p class="mute">你挺哪一邊？</p>
       <div class="sides">
-        <button data-s="blue">藍<small>手上：綠＋白</small></button>
-        <button data-s="green">綠<small>手上：白＋藍</small></button>
-        <button data-s="white">白<small>手上：藍＋綠</small></button>
-        <button data-s="zhongli">中壢<small>三邊都有，要集 30 人</small></button>
+        <button data-s="blue">藍</button>
+        <button data-s="green">綠</button>
+        <button data-s="white">白</button>
+        <button data-s="zhongli">中壢</button>
       </div>
       <p class="row"><a href="./">回選單</a></p>`;
-    for (const b of document.querySelectorAll('[data-s]')) b.onclick = () => { s = C.newSave(b.dataset.s, Date.now() % 1e9); save(); render(); };
+    for (const b of document.querySelectorAll('[data-s]')) b.onclick = () => {
+      s = C.newSave(b.dataset.s, Date.now() % 1e9); save();
+      // 驚喜：拿到的卡包打開，全是別邊的人
+      const lead = s.side === 'zhongli' ? '三邊的人都有！要把 30 個人全部集滿。' : `咦？${C.FNAME[s.side]}的人一個都沒有！去跟別人打，把自己人贏回來吧。`;
+      toast = lead; render();
+    };
   }
 
   function render() {
     if (!s) return chooseSide();
     const tg = C.targets(s.side), got = tg.filter(id => s.album[id]).length;
     const handIds = Object.keys(s.hand).sort((a, b) => s.hand[b] - s.hand[a]);
-    const rewardText = s.reward === 'trump' ? '🎉 集滿 30 人！拿到川普大片（圖還在做）' : s.reward ? `🎉 集滿了！拿到${C.FNAME[s.side]}陣營徽章` : '';
+    const rewardText = s.secret ? `🎉 集滿了！隱藏人物「${C.byId[s.secret].name}」加入！可以拿來當王牌。` : '';
     $('app').innerHTML = `<h1>收集本・${C.FNAME[s.side]}</h1>
       ${toast ? `<div class="toast">${toast}</div>` : ''}
       ${rewardText ? `<div class="reward">${rewardText}</div>` : ''}
       <div class="mute">已收集 ${got} / ${tg.length}</div><div class="bar"><i style="width:${got / tg.length * 100}%"></i></div>
-      <div class="grid">${tg.map(id => s.album[id] ? card(id) : empty()).join('')}</div>
+      <div class="grid">${tg.map(id => s.album[id] ? card(id) : empty()).join('')}${s.secret ? card(s.secret, { cls: 'secret' }) : '<div class="card empty secret"><b>？</b><span>隱藏</span></div>'}</div>
       <h2>挑對手</h2>
-      <p class="mute">雙方各「暗押」3 張，同時翻開再玩拍翻，拍翻對方的就贏走那張。對手選哪一邊不會告訴你（不然你只押他不要的），但他們手上都有你要的人。</p>
       <div class="rivals">${C.RIVALS.map(rv => `<div class="rival"><div><b>${rv.name}</b><br><span class="mute">手上 ${C.count(s.rivals[rv.id])} 張・${rv.skill < 0.4 ? '比較弱' : rv.skill < 0.5 ? '普通' : '比較強'}</span></div><button data-r="${rv.id}" ${C.count(s.hand) < 1 ? 'disabled' : ''}>挑戰</button></div>`).join('')}</div>
+      <h2>我的王牌</h2>
+      <div class="rival"><div style="display:flex;align-items:center;gap:12px">${ace() ? `<div style="width:64px">${card(ace(), { cls: 'ace' })}</div><div><b>${C.byId[ace()].name}</b><br><span class="mute">拍翻時用它打下去：「${((window.CATCH || {})[ace()] || [])[0] || '去吧！' + C.byId[ace()].name + '！'}」</span></div>` : '<span class="mute">還沒指定。挑一張你的牌當王牌，拍翻時就用它打。</span>'}</div><button id="pickAce">${ace() ? '換' : '指定'}</button></div>
       <h2>手上的牌（${C.count(s.hand)} 張）</h2>
-      <p class="mute">同一個人有 3 張，可以換 1 張收集本缺的人（點那張牌）。</p>
+      <p class="mute">同一個人有 10 張，可以換 1 張收集本缺的人（點那張牌）。</p>
       <div class="grid">${handIds.map(id => card(id, { n: s.hand[id], cls: s.hand[id] >= C.SWAP && C.missing(s).length ? 'can-swap' : '' })).join('')}</div>
       <p class="row"><a href="./">回選單</a><button class="ghost" id="reset">重新選陣營</button></p>`;
     toast = '';
     for (const b of document.querySelectorAll('[data-r]')) b.onclick = () => stake(b.dataset.r);
+    $('pickAce').onclick = acePanel;
     for (const c of document.querySelectorAll('.can-swap')) c.onclick = () => swapPanel(c.dataset.id);
     $('reset').onclick = () => { if (confirm('重新選陣營？目前的收集本和手上的牌都會清掉。')) { s = null; localStorage.removeItem(KEY); render(); } };
   }
@@ -121,14 +162,45 @@
   function panel(html) { $('panelIn').innerHTML = html; $('panel').style.display = 'flex'; }
   function close() { $('panel').style.display = 'none'; }
 
+  // 王牌：手上或收集本裡有的牌都能當王牌（王牌不會被押掉，只是拍的那張）
+  function owned() { return [...new Set([...(s.secret ? [s.secret] : []), ...Object.keys(s.album), ...Object.keys(s.hand).filter(id => s.hand[id] > 0)])]; }
+  function ace() { return s.ace && owned().includes(s.ace) ? s.ace : null; }
+  function acePanel() {
+    panel(`<h2>挑你的王牌</h2><p class="mute">拍翻時用這張打下去，還會喊「去吧！」。</p>
+      <div class="grid">${owned().map(id => card(id, { sel: id === s.ace })).join('')}</div><p class="row"><button class="ghost" id="cx">取消</button></p>`);
+    $('cx').onclick = close;
+    for (const c of document.querySelectorAll('#panelIn .card')) c.onclick = () => {
+      s.ace = c.dataset.id; save(); close(); render();
+      try { const cp = (window.CATCH || {})[s.ace]; const u = new SpeechSynthesisUtterance(cp && cp.length ? cp[0] : `去吧！${C.byId[s.ace].name}！`); u.lang = 'zh-TW'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { }
+    };
+  }
+  // 電腦的王牌：它手上最多的那張
+  const rivalAce = id => Object.keys(s.rivals[id]).sort((a, b) => s.rivals[id][b] - s.rivals[id][a])[0] || null;
+
   function swapPanel(give) {
     const miss = C.missing(s);
-    panel(`<h2>用 3 張「${C.byId[give].name}」換 1 張</h2><p class="mute">挑一個收集本缺的人：</p>
+    panel(`<h2>用 10 張「${C.byId[give].name}」換 1 張</h2><p class="mute">挑一個收集本缺的人：</p>
       <div class="grid">${miss.map(id => card(id)).join('')}</div><p class="row"><button class="ghost" id="cx">取消</button></p>`);
     $('cx').onclick = close;
     for (const c of document.querySelectorAll('#panelIn .card')) c.onclick = () => {
       C.swap(s, give, c.dataset.id); save(); close();
-      toast = `用 3 張${C.byId[give].name}換到 ${C.byId[c.dataset.id].name}，貼進收集本！`; render();
+      toast = `用 10 張${C.byId[give].name}換到 ${C.byId[c.dataset.id].name}，貼進收集本！`; render();
+    };
+  }
+
+  // 拆卡包：點卡包，三張一張一張翻出來
+  function openPack({ ids, pasted }) {
+    panel(`<h2>🎁 贏了！拆卡包</h2><p class="mute">一包 3 張，30 個人裡隨機。</p><div class="pack" id="pk">卡包<br>點我拆</div><div class="vs" id="pkOut"></div><p class="row" id="pkDone"></p>`);
+    $('pk').onclick = () => {
+      $('pk').classList.add('rip');
+      setTimeout(() => {
+        $('pk').style.display = 'none';
+        ids.forEach((id, i) => setTimeout(() => {
+          const k = pasted.indexOf(id), tag = k >= 0 ? (pasted.splice(k, 1), '貼進收集本！') : '';
+          $('pkOut').insertAdjacentHTML('beforeend', card(id, { cls: 'new' }).replace(/<\/div>$/, tag ? `<i class="tag">${tag}</i></div>` : '</div>'));
+          if (i === ids.length - 1) { $('pkDone').innerHTML = '<button id="pkOk">收下</button>'; $('pkOk').onclick = () => { close(); render(); }; }
+        }, 600 * i));
+      }, 400);
     };
   }
 
@@ -164,7 +236,7 @@
       <p class="mute">玩拍翻：6 張放桌上輪流拍，拍翻誰的就收走誰的（翻到自己的就拿回來），一局定輸贏。</p>
       <p class="row"><button id="fight">開打</button></p>`);
     $('fight').onclick = () => {
-      sessionStorage.setItem('pog-match', JSON.stringify({ id, mine, theirs, skill: rv.skill, rival: rv.name }));
+      sessionStorage.setItem('pog-match', JSON.stringify({ id, mine, theirs, skill: rv.skill, rival: rv.name, ace: ace(), rivalAce: rivalAce(rv.id) }));
       sessionStorage.removeItem('pog-match-result');
       location.href = 'flip.html?match';
     };
@@ -176,9 +248,11 @@
     const pd = s.pending;
     panel(`<h2>上一場還沒打完</h2><p class="mute">押的牌還在你手上，沒有扣掉。</p>
       <p class="row"><button id="resume">回去打</button><button class="ghost" id="drop">放棄這場</button></p>`);
-    $('resume').onclick = () => { const rv = C.RIVALS.find(r => r.id === pd.rival); sessionStorage.setItem('pog-match', JSON.stringify({ id: pd.id, mine: pd.mine, theirs: pd.theirs, skill: rv.skill, rival: rv.name })); location.href = 'flip.html?match'; };
+    $('resume').onclick = () => { const rv = C.RIVALS.find(r => r.id === pd.rival); sessionStorage.setItem('pog-match', JSON.stringify({ id: pd.id, mine: pd.mine, theirs: pd.theirs, skill: rv.skill, rival: rv.name, ace: ace(), rivalAce: rivalAce(rv.id) })); location.href = 'flip.html?match'; };
     $('drop').onclick = () => { s.pending = null; save(); close(); render(); };
-  } else render();
+  } else if (s && s.grabbed === false) {
+    render(); showGrab();
+  } else { render(); if (packToOpen) openPack(packToOpen); }
 })();
 </script>
 </body>

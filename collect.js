@@ -15,12 +15,20 @@
     ['shen', '沈博陽', 'green'], ['lai', '賴青得', 'green'], ['ho', '何心淳', 'green'], ['cho', '卓容太', 'green'], ['su', '蘇悄惠', 'green'],
     ['chen-tf', '陳婷飛', 'green'], ['lai-jl', '賴睿龍', 'green'], ['hsiao', '蕭每勤', 'green'], ['chen-cm', '陳奇麥', 'green'], ['tsai', '蔡鷹聞', 'green'],
     ['ko', '柯聞喆', 'white'], ['huang-kc', '黃國菖', 'white'], ['chen-sh', '陳士宣', 'white'], ['huang-cy', '黃靜迎', 'white'], ['chang-ck', '張起凱', 'white'],
-    ['kao', '高宏鞍', 'white'], ['chou', '周余休', 'white'], ['chiang-hs', '江河數', 'white'], ['huang-ss', '黃山山', 'white'], ['chen-ch', '陳志翰', 'white'],
+    ['kao', '高宏鞍', 'white'], ['chou', '周余休', 'white'], ['chiang-hs', '江河數', 'white'], ['huang-ss', '黃山山', 'white'], ['chen-ch', '陳置涵', 'white'],
   ].map(([id, name, faction], i) => ({ id, name, faction, kind: KINDS[i % 3] }));
-  const byId = Object.fromEntries(ROSTER.map(p => [p.id, p]));
+  // 隱藏人物：集滿收集本才拿到，抽不到、發不到、不能押
+  const HIDDEN = [
+    { id: 'ma', name: '馬鷹久', faction: 'blue', kind: 'octa', hidden: true, for: 'blue' },
+    { id: 'lee-th', name: '李燈揮', faction: 'green', kind: 'octa', hidden: true, for: 'green' },
+    { id: 'chen-pc', name: '陳沛棋', faction: 'white', kind: 'octa', hidden: true, for: 'white' },
+    { id: 'sun-ys', name: '鐵拳孫忠杉', faction: 'white', kind: 'octa', hidden: true, for: 'zhongli' },
+  ];
+  const byId = Object.fromEntries([...ROSTER, ...HIDDEN].map(p => [p.id, p]));
   const ofFaction = f => ROSTER.filter(p => p.faction === f);
 
-  const START = 20, STAKE = 3, FLOOR = 3, SWAP = 3;
+  const PACK = 3;
+  const START = 20, RIVAL_START = 20, STAKE = 3, FLOOR = 3, SWAP = 10;   // 換卡：10 張同一人換 1 張（機車人：3 張太簡單）
   // 三個電腦對手：各自選了一個陣營，所以手上是那邊「拿到」的牌
   const RIVALS = [
     { id: 'r-blue', name: '阿明', skill: 0.35 },
@@ -67,8 +75,8 @@
   function newSave(side, seed) {
     if (!(side in FNAME)) throw new Error('沒有這個陣營');
     const r = rng(seed);
-    const s = { v: 1, side, seed, turn: 0, hand: deal(side, START, r), album: {}, rivals: {}, log: [], reward: null };
-    for (const rv of RIVALS) s.rivals[rv.id] = deal(sideOf(s, rv.id), START, r);
+    const s = { v: 1, side, seed, turn: 0, hand: deal(side, START, r), album: {}, rivals: {}, log: [], reward: null, secret: null, grabbed: true };   // 射牌塔先拿掉（機車人：太爛），新檔不跳
+    for (const rv of RIVALS) s.rivals[rv.id] = deal(sideOf(s, rv.id), RIVAL_START, r);
     paste(s);
     return s;
   }
@@ -76,7 +84,7 @@
   function paste(s) {
     const got = [];
     for (const id of targets(s.side)) if (!s.album[id] && s.hand[id]) { s.album[id] = true; add(s.hand, id, -1); got.push(id); }
-    if (!s.reward && done(s)) s.reward = s.side === 'zhongli' ? 'trump' : 'badge-' + s.side;
+    if (!s.secret && done(s)) { s.secret = HIDDEN.find(h => h.for === s.side).id; s.reward = s.secret; }
     return got;
   }
 
@@ -102,32 +110,54 @@
   }
 
   // 對戰結算：mine/theirs 是押的代號；wonByMe/wonByThem 是被對方收走的代號
-  function settle(s, rivalId, mine, theirs, wonByMe, wonByThem) {
+  // winner：0＝玩家贏、1＝對手贏、null＝平手。贏的人抽一包卡包（PACK 張，30 人隨機）
+  function settle(s, rivalId, mine, theirs, wonByMe, wonByThem, winner) {
     const rh = s.rivals[rivalId];
     const take = (list, from, want) => { const left = [...list]; for (const id of want) { const i = left.indexOf(id); if (i < 0) throw new Error('結算的牌不在押注裡：' + id); left.splice(i, 1); } return left; };
     take(theirs, rh, wonByMe); take(mine, s.hand, wonByThem);
     for (const id of wonByMe) { add(rh, id, -1); add(s.hand, id, 1); }
     for (const id of wonByThem) { add(s.hand, id, -1); add(rh, id, 1); }
-    const pasted = paste(s);
     const r = rng(s.seed * 31 + ++s.turn);
+    const pack = [];
+    if (winner === 0 || winner === 1) for (let i = 0; i < PACK; i++) {
+      const id = ROSTER[Math.floor(r() * ROSTER.length)].id;
+      if (winner === 0) { add(s.hand, id, 1); pack.push(id); } else add(rh, id, 1);
+    }
+    const pasted = paste(s);
     // 保底：玩家手上少於 3 張補到 3 張；對手少於 6 張補到 10 張
     let gift = 0;
     while (count(s.hand) < FLOOR) { const p = pick(r, poolOf(s.side)); add(s.hand, p.id); gift++; }
     if (count(rh) < 6) { const d = deal(sideOf(s, rivalId), 10 - count(rh), r); for (const id in d) add(rh, id, d[id]); }
     pasted.push(...paste(s));
-    s.log.unshift({ t: s.turn, rival: rivalId, won: wonByMe, lost: wonByThem, pasted, gift });
+    s.log.unshift({ t: s.turn, rival: rivalId, won: wonByMe, lost: wonByThem, pasted, gift, pack, winner });
     s.log.length = Math.min(s.log.length, 30);
-    return { pasted, gift, reward: s.reward };
+    return { pasted, gift, pack, winner, reward: s.reward };
   }
 
-  // 換卡：3 張同一個人 → 換 1 張收集本缺的
+  // 搶牌堆：開檔先搶一次。桌上 GRAB 張別邊的人（中壢三邊都有），拍 3 下，翻的都歸你
+  const GRAB = 40, GRAB_TURNS = 3;   // 射牌塔：40 張紙尪仔標疊成塔，射 3 次
+  function grabPile(s, r) {
+    const pool = poolOf(s.side), out = [];
+    for (let i = 0; i < GRAB; i++) out.push(s.side === 'zhongli' ? pick(r, ofFaction(FACTIONS[i % 3])).id : pick(r, pool).id);
+    return out;
+  }
+  function grabDone(s, pile, got) {
+    if (s.grabbed) throw new Error('已經搶過了');
+    const left = [...pile];
+    for (const id of got) { const i = left.indexOf(id); if (i < 0) throw new Error('不在牌堆裡：' + id); left.splice(i, 1); }
+    for (const id of got) add(s.hand, id, 1);
+    s.grabbed = true;
+    return paste(s);
+  }
+
+  // 換卡：10 張同一個人 → 換 1 張收集本缺的
   function swap(s, giveId, wantId) {
-    if ((s.hand[giveId] || 0) < SWAP) throw new Error('要 3 張同一個人才能換');
+    if ((s.hand[giveId] || 0) < SWAP) throw new Error('要 10 張同一個人才能換');
     if (!missing(s).includes(wantId)) throw new Error('只能換收集本缺的人');
     add(s.hand, giveId, -SWAP); add(s.hand, wantId, 1);
     return paste(s);
   }
 
-  const api = { FACTIONS, FNAME, HOLDS, poolOf, ROSTER, RIVALS, sideOf, START, STAKE, FLOOR, SWAP, byId, ofFaction, rng, deal, count, targets, missing, done, newSave, paste, rivalStake, validStake, settle, swap };
+  const api = { FACTIONS, FNAME, HOLDS, poolOf, ROSTER, HIDDEN, RIVALS, sideOf, PACK, GRAB, GRAB_TURNS, grabPile, grabDone, START, STAKE, FLOOR, SWAP, byId, ofFaction, rng, deal, count, targets, missing, done, newSave, paste, rivalStake, validStake, settle, swap };
   if (typeof module !== 'undefined') module.exports = api; else root.Collect = api;
 })(this);

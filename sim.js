@@ -16,25 +16,27 @@
   function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r()); }
 
   // 開局：雙方各出 PER_SIDE 張，正面朝上散在中間
-  function newGame(seed, designs, starter) {
+  // opts（可省略）：{ n: 幾張, solo: 只有玩家拍（搶牌堆）, maxTurns: 拍幾下 }
+  function newGame(seed, designs, starter, opts) {
+    opts = opts || {};
     const r = rng(seed);
-    const n = PER_SIDE * 2;
+    const n = opts.n || PER_SIDE * 2, spread = n > 6 ? 10 : 9;
     let pogs;
     for (let attempt = 0; attempt < 50; attempt++) {     // 擺不下就整盤重擺
       pogs = [];
       for (let i = 0; i < n; i++) {
         let x, y, ok, tries = 0;
         do {
-          const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 9;
+          const a = r() * Math.PI * 2, d = Math.sqrt(r()) * spread;
           x = Math.cos(a) * d; y = Math.sin(a) * d;
           ok = pogs.every(p => Math.hypot(p.x - x, p.y - y) > R * 2.15);
         } while (!ok && ++tries < 100);
         if (!ok) break;
-        pogs.push({ id: i, x, y, faceUp: true, owner: i % 2, design: designs ? designs[i % designs.length] : i });
+        pogs.push({ id: i, x, y, faceUp: true, owner: opts.solo ? 1 : i % 2, design: designs ? designs[i % designs.length] : i });
       }
       if (pogs.length === n) break;
     }
-    return { seed, r, pogs, turn: starter || 0, turnCount: 0, won: [[], []], over: false, log: [] };
+    return { seed, r, pogs, turn: opts.solo ? 0 : starter || 0, turnCount: 0, won: [[], []], over: false, log: [], solo: !!opts.solo, maxTurns: opts.maxTurns || MAX_TURNS };
   }
 
   // 一次拍擊對單張標的推力。d＝落點到標中心距離，p＝力道 0~1
@@ -89,8 +91,8 @@
     separate(state.pogs);
     state.log.push({ who, aim: res.hit, power: res.power, gained: gained.map(g => g.id) });
     state.turnCount++;
-    if (state.pogs.length === 0 || state.turnCount >= MAX_TURNS) state.over = true;
-    else state.turn = 1 - who;
+    if (state.pogs.length === 0 || state.turnCount >= (state.maxTurns || MAX_TURNS)) state.over = true;
+    else if (!state.solo) state.turn = 1 - who;
     return gained;
   }
 
