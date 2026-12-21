@@ -257,26 +257,68 @@
   }
 
   // ---- 彈出去 ----
+  // 落地揚起的一圈灰塵
+  const dustMat = new THREE.MeshBasicMaterial({ color: '#f3e2c4', transparent: true, opacity: 0 });
+  const dust = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.2, 40), dustMat);
+  dust.rotation.x = -Math.PI / 2; dust.visible = false; scene.add(dust);
+
   function doFlick(id, vx, vy) {
     phase = 'move';
     $('tip').style.opacity = 0;
     const res = K.flick(game, id, vx, vy);
-    const t0 = performance.now(), step = 1000 / 60 / 0.55;   // 放慢播放，看得到跳
+    // 時間軸：空中的格子慢放（看得到跳），滑行的格子正常偏慢
+    const F = res.frames, AIR = 1000 / 60 / 0.22, SLIDE = 1000 / 60 / 0.6;
+    const air = F.map(fr => { const m = fr.find(q => q.id === res.pieceId); return !!(m && m.z > 0); });
+    const at = [0]; for (let i = 1; i < F.length; i++) at.push(at[i - 1] + (air[i - 1] || air[i] ? AIR : SLIDE));
+    const landIdx = air.lastIndexOf(true) + 1;
+    const frameOf = t => Math.round(t / (2 / 120));            // 模擬時間 → 第幾格（每兩步存一格）
+    const evs = res.events.map(e => Object.assign({ at: at[Math.min(F.length - 1, frameOf(e.t))] }, e));
+    // 飛行方向，用來決定在空中往哪邊翻
+    const f0 = F[0].find(q => q.id === res.pieceId), f1 = F[Math.min(F.length - 1, Math.max(1, landIdx))].find(q => q.id === res.pieceId) || f0;
+    let ux = f1.x - f0.x, uy = f1.y - f0.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    const tiltAxis = new THREE.Vector3(-uy, 0, -ux).normalize(), up = new THREE.Vector3(0, 1, 0);
+    const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+    const t0 = performance.now(), total = at[F.length - 1];
     let ev = 0;
-    sound('tick', 0.3);
+    sound('tick', 0.4);
     anim = now => {
-      const i = Math.min(res.frames.length - 1, Math.floor((now - t0) / step));
-      for (const f of res.frames[i]) {
-        const h = meshes.get(f.id); if (!h) continue;
-        h.position.copy(V(f.x, f.y, f.z ? f.z * 1.8 : f.top ? 0.4 : 0));
-        h.rotation.x = f.z ? Math.sin(f.z) * 0.25 : 0;    // 跳起來時有點翻
+      const t = now - t0;
+      let i = 0; while (i < F.length - 2 && at[i + 1] <= t) i++;
+      const k = Math.min(1, (t - at[i]) / ((at[i + 1] - at[i]) || 1));
+      const A = F[i], B = F[Math.min(F.length - 1, i + 1)];
+      for (const a of A) {
+        const h = meshes.get(a.id); if (!h) continue;
+        const b = B.find(q => q.id === a.id) || a;
+        const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
+        let z = (a.z + (b.z - a.z) * k) * 3.2 + (a.top ? 0.4 : 0);
+        h.quaternion.identity();
+        if (a.id === res.pieceId) {
+          const flyK = landIdx > 0 ? Math.min(1, t / at[landIdx]) : 1;
+          if (flyK < 1) {                                       // 空中：前緣翹起、轉一圈
+            qa.setFromAxisAngle(tiltAxis, -Math.sin(flyK * Math.PI) * 0.9);
+            qb.setFromAxisAngle(up, flyK * Math.PI * 1.5);
+            h.quaternion.multiplyQuaternions(qa, qb);
+          } else {                                              // 落地後再小彈一下
+            const s = (t - at[landIdx]) / 260;
+            if (s < 1) z += Math.abs(Math.sin(s * Math.PI * 2)) * 0.9 * (1 - s);
+          }
+        }
+        h.position.copy(V(x, y, z));
       }
-      while (ev < res.events.length && res.events[ev].t * 1000 <= now - t0) {
-        const e = res.events[ev++];
+      // 灰塵
+      if (landIdx > 0 && t >= at[landIdx]) {
+        const s = (t - at[landIdx]) / 380;
+        if (s < 1) {
+          const lp = F[landIdx].find(q => q.id === res.pieceId);
+          if (lp) { dust.visible = true; dust.position.copy(V(lp.x, lp.y, 0.05)); dust.scale.setScalar(2.2 + s * 3); dustMat.opacity = 0.7 * (1 - s); }
+        } else dust.visible = false;
+      }
+      while (ev < evs.length && evs[ev].at <= t) {
+        const e = evs[ev++];
         if (e.type === 'bump') sound('tick', Math.min(1, e.power / 40));
-        if (e.type === 'land') sound('tick', 0.5);
+        if (e.type === 'land') sound('slap', 0.35);
       }
-      if (i >= res.frames.length - 1) { anim = null; afterFlick(res); }
+      if (t >= total) { dust.visible = false; anim = null; afterFlick(res); }
     };
   }
 
