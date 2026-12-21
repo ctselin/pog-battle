@@ -5,7 +5,7 @@
   const G = 981;          // 重力
   const MAT = 13;         // 桌面可玩範圍半徑
   const PER_SIDE = 3;     // 每人出幾張
-  const MAX_TURNS = 16;   // 兩人合計最多幾拍
+  const MAX_TURNS = 8;    // 兩人合計最多幾拍（機車人：16 拍太多，砍一半）
 
   function rng(seed) {     // 固定亂數，測試可重現
     let s = (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0 || 1;

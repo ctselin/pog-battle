@@ -28,7 +28,7 @@
   const ofFaction = f => ROSTER.filter(p => p.faction === f);
 
   const PACK = 3;
-  const START = 20, ZHONGLI_START = 30, RIVAL_START = 20, STAKE = 3, FLOOR = 3, SWAP = 10;   // 換卡：10 張同一人換 1 張（機車人：3 張太簡單）
+  const START = 20, ZHONGLI_START = 30, RIVAL_START = 20, STAKE = 3, FLOOR = 3, SWAP = 5;   // 換卡：5 張同一人換 1 張（機車人：10 張太難）
   // 三個電腦對手：各自選了一個陣營，所以手上是那邊「拿到」的牌
   const RIVALS = [
     { id: 'r-blue', name: '阿明', skill: 0.35 },
