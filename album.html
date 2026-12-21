@@ -50,9 +50,9 @@
 <body>
 <main id="app"></main>
 <div class="panel" id="panel"><div id="panelIn"></div></div>
-<script src="collect.js?v=1221042744"></script>
-<script src="designs.js?v=1221042744"></script>
-<script src="catch.js?v=1221042744"></script>
+<script src="collect.js?v=1221043326"></script>
+<script src="designs.js?v=1221043326"></script>
+<script src="catch.js?v=1221043326"></script>
 <script>
 (function () {
   const C = window.Collect, KEY = 'pog-collect-v1', $ = id => document.getElementById(id);
@@ -138,7 +138,7 @@
     if (!s) return chooseSide();
     const tg = C.targets(s.side), got = tg.filter(id => s.album[id]).length;
     const handIds = Object.keys(s.hand).sort((a, b) => s.hand[b] - s.hand[a]);
-    const rewardText = s.secret ? `🎉 集滿了！隱藏人物「${C.byId[s.secret].name}」加入！可以拿來當王牌。` : '';
+    const rewardText = s.secret ? `🎉 集滿了！隱藏人物「${C.byId[s.secret].name}」加入！` : '';
     $('app').innerHTML = `<h1>收集本・${C.FNAME[s.side]}</h1>
       ${toast ? `<div class="toast">${toast}</div>` : ''}
       ${rewardText ? `<div class="reward">${rewardText}</div>` : ''}
@@ -147,14 +147,21 @@
       <h2>挑對手</h2>
       <div class="rivals">${C.RIVALS.map(rv => `<div class="rival"><div><b>${rv.name}</b><br><span class="mute">手上 ${C.count(s.rivals[rv.id])} 張・${rv.skill < 0.4 ? '比較弱' : rv.skill < 0.5 ? '普通' : '比較強'}</span></div><button data-r="${rv.id}" ${C.count(s.hand) < 1 ? 'disabled' : ''}>挑戰</button></div>`).join('')}</div>
       <h2>我的王牌</h2>
-      <div class="rival"><div style="display:flex;align-items:center;gap:12px">${ace() ? `<div style="width:64px">${card(ace(), { cls: 'ace' })}</div><div><b>${C.byId[ace()].name}</b><br><span class="mute">拍翻時用它打下去：「${((window.CATCH || {})[ace()] || [])[0] || '去吧！' + C.byId[ace()].name + '！'}」</span></div>` : '<span class="mute">還沒指定。挑一張你的牌當王牌，拍翻時就用它打。</span>'}</div><button id="pickAce">${ace() ? '換' : '指定'}</button></div>
+      <div class="rival"><div style="display:flex;align-items:center;gap:12px">${ace() ? `<div style="width:64px">${card(ace(), { cls: 'ace' })}</div><div><b>${C.byId[ace()].name}</b><br><span class="mute">拍翻時用它打下去：「${((window.CATCH || {})[ace()] || [])[0] || '去吧！' + C.byId[ace()].name + '！'}」</span></div>` : (s.aceUsed ? `<span class="mute">王牌「${C.byId[s.aceUsed].name}」已經換掉最後一張，功成身退。</span>` : '<span class="mute">還沒選。</span>')}</div>${ace() && C.missing(s).length === 1 ? `<button id="lastSwap">換最後一張</button>` : ''}</div>
+      ${ace() && C.missing(s).length === 1 ? `<p class="mute">只差「${C.byId[C.missing(s)[0]].name}」！可以用王牌換他，但王牌就沒了。</p>` : ''}
       <h2>手上的牌（${C.count(s.hand)} 張）</h2>
       <p class="mute">同一個人有 10 張，可以換 1 張收集本缺的人（點那張牌）。</p>
       <div class="grid">${handIds.map(id => card(id, { n: s.hand[id], cls: s.hand[id] >= C.SWAP && C.missing(s).length ? 'can-swap' : '' })).join('')}</div>
       <p class="row"><button class="ghost" id="reset">重新選陣營</button></p>`;
     toast = '';
     for (const b of document.querySelectorAll('[data-r]')) b.onclick = () => stake(b.dataset.r);
-    $('pickAce').onclick = acePanel;
+    if (!ace() && !s.aceUsed) acePanel();   // 還沒有王牌就一定要先選（用王牌換掉最後一張的不用）
+    if ($('lastSwap')) $('lastSwap').onclick = () => {
+      const want = C.missing(s)[0], old = ace();
+      if (!confirm(`用王牌「${C.byId[old].name}」換最後一張「${C.byId[want].name}」？王牌就沒了。`)) return;
+      s.hand[want] = (s.hand[want] || 0) + 1; s.ace = null; s.aceUsed = old;
+      const pasted = C.paste(s); toast = `王牌「${C.byId[old].name}」陪你到最後，換來了「${C.byId[want].name}」！`; save(); render();
+    };
     for (const c of document.querySelectorAll('.can-swap')) c.onclick = () => swapPanel(c.dataset.id);
     $('reset').onclick = () => { if (confirm('重新選陣營？目前的收集本和手上的牌都會清掉。')) { s = null; localStorage.removeItem(KEY); render(); } };
   }
@@ -162,15 +169,17 @@
   function panel(html) { $('panelIn').innerHTML = html; $('panel').style.display = 'flex'; }
   function close() { $('panel').style.display = 'none'; }
 
-  // 王牌：手上或收集本裡有的牌都能當王牌（王牌不會被押掉，只是拍的那張）
-  function owned() { return [...new Set([...(s.secret ? [s.secret] : []), ...Object.keys(s.album), ...Object.keys(s.hand).filter(id => s.hand[id] > 0)])]; }
-  function ace() { return s.ace && owned().includes(s.ace) ? s.ace : null; }
+  // 王牌：起手就選一個你不喜歡的人（別邊的人；中壢三邊都要，誰都能選），選了就一直跟著你、不能換。
+  // 王牌是另外的一張，不在手上，所以不會被押掉。
+  function acePool() { const t = C.targets(s.side); return C.ROSTER.map(p => p.id).filter(id => s.side === 'zhongli' || !t.includes(id)); }
+  function ace() { return s.ace && acePool().includes(s.ace) ? s.ace : null; }
   function acePanel() {
-    panel(`<h2>挑你的王牌</h2><p class="mute">拍翻時用這張打下去，還會喊「去吧！」。</p>
-      <div class="grid">${owned().map(id => card(id, { sel: id === s.ace })).join('')}</div><p class="row"><button class="ghost" id="cx">取消</button></p>`);
-    $('cx').onclick = close;
+    panel(`<h2>挑你的王牌</h2><p class="mute">挑一個你不喜歡的人，拿他去打。<br>他會一直跟著你，不能換。</p>
+      <div class="grid">${acePool().map(id => card(id)).join('')}</div>`);
     for (const c of document.querySelectorAll('#panelIn .card')) c.onclick = () => {
-      s.ace = c.dataset.id; save(); close(); render();
+      const id = c.dataset.id;
+      if (!confirm(`王牌就是「${C.byId[id].name}」？選了不能換。`)) return;
+      s.ace = id; save(); close(); render();
       try { const cp = (window.CATCH || {})[s.ace]; const u = new SpeechSynthesisUtterance(cp && cp.length ? cp[0] : `去吧！${C.byId[s.ace].name}！`); u.lang = 'zh-TW'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { }
     };
   }
