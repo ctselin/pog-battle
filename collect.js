@@ -23,10 +23,20 @@
   const START = 20, STAKE = 3, FLOOR = 3, SWAP = 3;
   // 三個電腦對手：各自選了一個陣營，所以手上是那邊「拿到」的牌
   const RIVALS = [
-    { id: 'r-blue', name: '阿明（選藍）', side: 'blue', skill: 0.35 },
-    { id: 'r-green', name: '阿芳（選綠）', side: 'green', skill: 0.45 },
-    { id: 'r-white', name: '小傑（選白）', side: 'white', skill: 0.55 },
+    { id: 'r-blue', name: '阿明', skill: 0.35 },
+    { id: 'r-green', name: '阿芳', skill: 0.45 },
+    { id: 'r-white', name: '小傑', skill: 0.55 },
   ];
+  // 對手選哪一邊不告訴玩家（不然玩家只押對手不要的牌）。開新檔時隨機決定，
+  // 但一定不跟玩家同陣營，所以每個對手手上都有玩家要的人。
+  function sideOf(s, rivalId) {
+    if (!s.rivalSide) {
+      const r = rng(s.seed * 7 + 3), opts = s.side === 'zhongli' ? FACTIONS.slice() : FACTIONS.filter(f => f !== s.side);
+      for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+      s.rivalSide = {}; RIVALS.forEach((rv, i) => { s.rivalSide[rv.id] = opts[i % opts.length]; });
+    }
+    return s.rivalSide[rivalId];
+  }
 
   function rng(seed) {
     let s = (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0 || 1;
@@ -58,7 +68,7 @@
     if (!(side in FNAME)) throw new Error('沒有這個陣營');
     const r = rng(seed);
     const s = { v: 1, side, seed, turn: 0, hand: deal(side, START, r), album: {}, rivals: {}, log: [], reward: null };
-    for (const rv of RIVALS) s.rivals[rv.id] = deal(rv.side, START, r);
+    for (const rv of RIVALS) s.rivals[rv.id] = deal(sideOf(s, rv.id), START, r);
     paste(s);
     return s;
   }
@@ -72,13 +82,14 @@
 
   // 暗押：雙方各自蓋 3 張，同時翻開。電腦不看玩家押什麼。
   // 電腦對手押哪 3 張：手上有玩家缺的就至少押 1 張（不然永遠贏不到），其他押重複最多的
+  // 暗押：電腦只看自己手上，不知道玩家要集誰。從手上隨機抽，重複越多的越容易押出去。
   function rivalStake(s, rivalId, r) {
     const h = { ...s.rivals[rivalId] }, out = [];
-    const need = missing(s).filter(id => h[id]);
-    if (need.length) { const id = pick(r, need); out.push(id); add(h, id, -1); }
     while (out.length < STAKE && count(h) > 0) {
-      const ids = Object.keys(h).sort((a, b) => h[b] - h[a] || (r() - 0.5));
-      const id = ids[0]; out.push(id); add(h, id, -1);
+      const ids = Object.keys(h).filter(id => h[id] > 0).sort();
+      const w = ids.map(id => h[id] * h[id]), tot = w.reduce((a, b) => a + b, 0);
+      let x = r() * tot, k = 0; while (x >= w[k]) x -= w[k++];
+      out.push(ids[k]); add(h, ids[k], -1);
     }
     return out;
   }
@@ -102,8 +113,7 @@
     // 保底：玩家手上少於 3 張補到 3 張；對手少於 6 張補到 10 張
     let gift = 0;
     while (count(s.hand) < FLOOR) { const p = pick(r, poolOf(s.side)); add(s.hand, p.id); gift++; }
-    const rv = RIVALS.find(x => x.id === rivalId);
-    if (count(rh) < 6) { const d = deal(rv.side, 10 - count(rh), r); for (const id in d) add(rh, id, d[id]); }
+    if (count(rh) < 6) { const d = deal(sideOf(s, rivalId), 10 - count(rh), r); for (const id in d) add(rh, id, d[id]); }
     pasted.push(...paste(s));
     s.log.unshift({ t: s.turn, rival: rivalId, won: wonByMe, lost: wonByThem, pasted, gift });
     s.log.length = Math.min(s.log.length, 30);
@@ -118,6 +128,6 @@
     return paste(s);
   }
 
-  const api = { FACTIONS, FNAME, HOLDS, poolOf, ROSTER, RIVALS, START, STAKE, FLOOR, SWAP, byId, ofFaction, rng, deal, count, targets, missing, done, newSave, paste, rivalStake, validStake, settle, swap };
+  const api = { FACTIONS, FNAME, HOLDS, poolOf, ROSTER, RIVALS, sideOf, START, STAKE, FLOOR, SWAP, byId, ofFaction, rng, deal, count, targets, missing, done, newSave, paste, rivalStake, validStake, settle, swap };
   if (typeof module !== 'undefined') module.exports = api; else root.Collect = api;
 })(this);

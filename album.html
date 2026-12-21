@@ -41,8 +41,8 @@
 <body>
 <main id="app"></main>
 <div class="panel" id="panel"><div id="panelIn"></div></div>
-<script src="collect.js?v=1221033444"></script>
-<script src="designs.js?v=1221033444"></script>
+<script src="collect.js?v=1221033803"></script>
+<script src="designs.js?v=1221033803"></script>
 <script>
 (function () {
   const C = window.Collect, KEY = 'pog-collect-v1', $ = id => document.getElementById(id);
@@ -106,8 +106,8 @@
       <div class="mute">已收集 ${got} / ${tg.length}</div><div class="bar"><i style="width:${got / tg.length * 100}%"></i></div>
       <div class="grid">${tg.map(id => s.album[id] ? card(id) : empty()).join('')}</div>
       <h2>挑對手</h2>
-      <p class="mute">雙方各「暗押」3 張，同時翻開再玩拍翻，拍翻對方的就贏走那張。只能找別陣營的人打，同陣營手上沒有你要的人。</p>
-      <div class="rivals">${C.RIVALS.filter(rv => rv.side !== s.side).map(rv => `<div class="rival"><div><b>${rv.name}</b><br><span class="mute">手上 ${C.count(s.rivals[rv.id])} 張・${rv.skill < 0.4 ? '比較弱' : rv.skill < 0.5 ? '普通' : '比較強'}</span></div><button data-r="${rv.id}" ${C.count(s.hand) < 1 ? 'disabled' : ''}>挑戰</button></div>`).join('')}</div>
+      <p class="mute">雙方各「暗押」3 張，同時翻開再玩拍翻，拍翻對方的就贏走那張。對手選哪一邊不會告訴你（不然你只押他不要的），但他們手上都有你要的人。</p>
+      <div class="rivals">${C.RIVALS.map(rv => `<div class="rival"><div><b>${rv.name}</b><br><span class="mute">手上 ${C.count(s.rivals[rv.id])} 張・${rv.skill < 0.4 ? '比較弱' : rv.skill < 0.5 ? '普通' : '比較強'}</span></div><button data-r="${rv.id}" ${C.count(s.hand) < 1 ? 'disabled' : ''}>挑戰</button></div>`).join('')}</div>
       <h2>手上的牌（${C.count(s.hand)} 張）</h2>
       <p class="mute">同一個人有 3 張，可以換 1 張收集本缺的人（點那張牌）。</p>
       <div class="grid">${handIds.map(id => card(id, { n: s.hand[id], cls: s.hand[id] >= C.SWAP && C.missing(s).length ? 'can-swap' : '' })).join('')}</div>
