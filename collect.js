@@ -110,7 +110,7 @@
   }
 
   // 對戰結算：mine/theirs 是押的代號；wonByMe/wonByThem 是被對方收走的代號
-  // winner：0＝玩家贏、1＝對手贏、null＝平手。贏的人抽一包卡包（PACK 張，30 人隨機）
+  // winner：0＝玩家贏、1＝對手贏、null＝平手。贏的人抽一包卡包（PACK 張，30 人隨機；你贏的那包至少一張是你這邊的人）
   function settle(s, rivalId, mine, theirs, wonByMe, wonByThem, winner) {
     const rh = s.rivals[rivalId];
     const take = (list, from, want) => { const left = [...list]; for (const id of want) { const i = left.indexOf(id); if (i < 0) throw new Error('結算的牌不在押注裡：' + id); left.splice(i, 1); } return left; };
@@ -119,8 +119,10 @@
     for (const id of wonByThem) { add(s.hand, id, -1); add(rh, id, 1); }
     const r = rng(s.seed * 31 + ++s.turn);
     const pack = [];
+    const sure = Math.floor(r() * PACK);   // 你贏的卡包：其中一張保證是你這邊的人（機車人：不然很悶）
+    const mineIds = targets(s.side);
     if (winner === 0 || winner === 1) for (let i = 0; i < PACK; i++) {
-      const id = ROSTER[Math.floor(r() * ROSTER.length)].id;
+      const id = winner === 0 && i === sure ? mineIds[Math.floor(r() * mineIds.length)] : ROSTER[Math.floor(r() * ROSTER.length)].id;
       if (winner === 0) { add(s.hand, id, 1); pack.push(id); } else add(rh, id, 1);
     }
     const pasted = paste(s);
