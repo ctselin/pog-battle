@@ -118,7 +118,17 @@
   const aceOf = who => { const id = who === 0 ? myAce : match && match.rivalAce; return id && Collect.byId[id] ? id : null; };
   // 王牌一律金色：外框、底色、側邊都是金的
   const goldSide = new THREE.MeshPhongMaterial({ color: '#d4a017', specular: '#fff3b0', shininess: 90, emissive: '#3a2600' });
+  // 拿王牌的手：圖上牌心在正中央、牌直徑佔圖 45%；捏著時用 hold，拍下去那一下換成 slap
+  const handTex = { hold: new THREE.TextureLoader().load('art/hand-hold.png?v=1', redraw), slap: new THREE.TextureLoader().load('art/hand-slap.png?v=1', redraw) };
+  const hand = new THREE.Mesh(new THREE.PlaneGeometry(R * 2 / 0.45, R * 2 / 0.45),
+    new THREE.MeshLambertMaterial({ map: handTex.hold, transparent: true, alphaTest: 0.4, depthWrite: false }));
+  hand.position.y = 0.32; hand.castShadow = true; hand.renderOrder = 5; slammer.add(hand);
+  function handPose(who, kind) {
+    hand.material.map = handTex[kind]; hand.material.needsUpdate = true;
+    hand.rotation.set(-Math.PI / 2, 0, who === 1 ? Math.PI : 0);   // 你的手從右下伸進來；電腦的手從對面伸過來
+  }
   function slamFace(who) {
+    handPose(who, 'hold');
     const id = aceOf(who);
     const d = id ? Object.assign(cardDesign(id), { ring: '#c9940a', bg: '#ffe48a', name: cardDesign(id).name, key: 'ace-' + id }) : POG_SLAMMER;
     slammer.children[0].material[1] = faceMat(d);
@@ -248,11 +258,12 @@
     const t0 = performance.now();
     anim = now => {
       const k = Math.min(1, (now - t0) / 900), e = k * k * (3 - 2 * k);
-      setSlammer(from.x + (c.aim.x - from.x) * e, from.y + (c.aim.y - from.y) * e, 3.5);
+      setSlammer(from.x + (c.aim.x - from.x) * e, from.y + (c.aim.y - from.y) * e, 2 + (slamHeight(c.power) - 2) * e);   // 電腦也看得出它要多大力
       if (k >= 1) { anim = null; setTimeout(() => doStrike(c.aim, c.power), 250); }
     };
   }
 
+  const slamHeight = pw => 1 + pw * 7.5;               // 力道 → 王牌舉多高（小力貼近、大力舉很高）
   function setSlammer(x, y, z) {
     if (!slammer.visible) slamFace(game.turn);        // 拿起來那一刻就換成這回合的王牌（原本要打下去才換）
     slammer.visible = true; slammer.position.copy(V(x, y, z));
@@ -265,15 +276,25 @@
     const res = S.strike(game, a, pw);
     const who = game.turn;
     slamFace(who); shout(who);
-    const t0 = performance.now(), drop = 110;
-    if (!slammer.visible) setSlammer(a.x, a.y, 3);
-    const z0 = slammer.position.y;
+    // 力道越大：先舉得越高、停一下，再越快越猛砸下去；力道小就近近的輕輕放下去
+    if (!slammer.visible) setSlammer(a.x, a.y, slamHeight(pw));
+    const z0 = slammer.position.y, zTop = slamHeight(pw) * 1.18 + 0.3;
+    const lift = 70 + pw * 170, drop = 90 + pw * 130, t0 = performance.now() + lift;
     const longest = (Math.max(0.15, ...res.moves.map(m => m.t)) + S.SETTLE) * 1000 + 120;
     let hitDone = false;
     anim = now => {
       const ms = now - t0;
-      if (ms < drop) { const k = ms / drop; setSlammer(a.x + (res.hit.x - a.x) * k, a.y + (res.hit.y - a.y) * k, z0 * (1 - k * k) + 0.25); return; }
-      if (!hitDone) { hitDone = true; slap(pw); shake = 0.35 * pw; aimRing.visible = false; }
+      if (ms < 0) {                                       // 舉高蓄勢
+        const k = 1 + ms / lift, e = 1 - (1 - k) * (1 - k);
+        setSlammer(a.x, a.y, z0 + (zTop - z0) * e);
+        slammer.rotation.set(-0.35 * pw * e, 0, 0.12 * pw * e); return;
+      }
+      if (ms < drop) {                                    // 加速砸下去
+        const k = ms / drop, e = k * k * k;
+        setSlammer(a.x + (res.hit.x - a.x) * k, a.y + (res.hit.y - a.y) * k, zTop * (1 - e) + 0.25 * e);
+        slammer.rotation.set(-0.35 * pw * (1 - k), 0, 0.12 * pw * (1 - k)); return;
+      }
+      if (!hitDone) { hitDone = true; slammer.rotation.set(0, 0, 0); handPose(who, 'slap'); slap(pw); shake = 0.15 + 0.6 * pw * pw; aimRing.visible = false; }
       const tau = (ms - drop) / 1000;
       for (const m of res.moves) {
         const h = meshes.get(m.id), p = S.poseAt(m, tau);
@@ -385,7 +406,8 @@
     if (holdId !== null) {
       shownPower = power(now);
       $('power').firstElementChild.style.width = (shownPower * 100).toFixed(1) + '%';
-      setSlammer(aim.x, aim.y, 1.2 + shownPower * 3);
+      setSlammer(aim.x, aim.y, slamHeight(shownPower));
+      slammer.rotation.set(Math.sin(now / 60) * 0.04 * shownPower, 0, Math.cos(now / 70) * 0.04 * shownPower);   // 越用力手越抖
     }
     if (anim || holdId !== null || shake > 0 || dirty > 0) {
       const sx = shake ? (Math.random() - 0.5) * shake : 0, sz = shake ? (Math.random() - 0.5) * shake : 0;
