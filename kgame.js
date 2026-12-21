@@ -137,9 +137,19 @@
     const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = PLASTIC_TH[p.kind];
     const geo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.12, bevelSegments: 3, curveSegments: 32 });
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshPhongMaterial({ color, transparent: true, opacity: 0.72, shininess: 140, specular: '#ffffff' });
+    const mat = new THREE.MeshPhongMaterial({ color, transparent: true, opacity: 0.36, shininess: 220, specular: '#ffffff', emissive: new THREE.Color(color).multiplyScalar(0.3), depthWrite: false });
     const body = new THREE.Mesh(geo, mat); body.castShadow = true;
     const holder = new THREE.Group(); holder.add(body);
+    // 塑膠的厚邊：外圈亮一點的邊框，看得出是一塊有厚度的透明塑膠
+    const rimGeo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th * 0.35, bevelEnabled: false, curveSegments: 32 });
+    rimGeo.rotateX(-Math.PI / 2);
+    const rim = new THREE.Mesh(rimGeo, new THREE.MeshPhongMaterial({ color: new THREE.Color(color).multiplyScalar(0.7), transparent: true, opacity: 0.3, shininess: 200, specular: '#ffffff' }));
+    holder.add(rim);
+    if (!design.plastic) {                                 // 還沒有圖：上面壓一圈浮雕紋路，像塑膠模具
+      const ringGeo = new THREE.RingGeometry(kind.r * 0.55, kind.r * 0.68, 40);
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshPhongMaterial({ color: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.45), transparent: true, opacity: 0.7, shininess: 200, specular: '#ffffff', depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = th + 0.1; holder.add(ring);
+    }
     if (design.plastic) {                                  // 圓片、星片：從塑膠圖裁出臉，貼在上面
       const dr = kind.shape === 'star' ? kind.r * 0.6 : kind.r * 0.85;
       const cg = new THREE.CircleGeometry(dr, 40), uv = cg.attributes.uv;
