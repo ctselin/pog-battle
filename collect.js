@@ -15,7 +15,7 @@
     ['shen', '沈博陽', 'green'], ['lai', '賴青得', 'green'], ['ho', '何心淳', 'green'], ['cho', '卓容太', 'green'], ['su', '蘇悄惠', 'green'],
     ['chen-tf', '陳婷飛', 'green'], ['lai-jl', '賴睿龍', 'green'], ['hsiao', '蕭每勤', 'green'], ['chen-cm', '陳奇麥', 'green'], ['tsai', '蔡鷹聞', 'green'],
     ['ko', '柯聞喆', 'white'], ['huang-kc', '黃國菖', 'white'], ['chen-sh', '陳士宣', 'white'], ['huang-cy', '黃靜迎', 'white'], ['chang-ck', '張起凱', 'white'],
-    ['kao', '高宏鞍', 'white'], ['chou', '周余休', 'white'], ['chiang-hs', '江河數', 'white'], ['huang-ss', '黃山山', 'white'], ['tsai-pj', '蔡必儒', 'white'],
+    ['kao', '高宏鞍', 'white'], ['chou', '周余休', 'white'], ['chiang-hs', '江河數', 'white'], ['huang-ss', '黃山山', 'white'], ['chen-ch', '陳志翰', 'white'],
   ].map(([id, name, faction], i) => ({ id, name, faction, kind: KINDS[i % 3] }));
   const byId = Object.fromEntries(ROSTER.map(p => [p.id, p]));
   const ofFaction = f => ROSTER.filter(p => p.faction === f);

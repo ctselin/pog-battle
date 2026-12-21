@@ -79,7 +79,7 @@
     return geo;
   }
   const thinGeo = scallopGeo(0.16), thickGeo = scallopGeo(0.5);
-  const FACE_TURN = Math.PI / 2;
+  const FACE_TURN = 0;                 // 頭像正對玩家（原本轉了 90 度）
   const faceMats = new Map();
   function faceMat(design) {
     if (!faceMats.has(design.name)) {
@@ -130,7 +130,9 @@
 
   function startRound() {
     const idx = rounds.length;
-    game = S.newGame(seedBase + idx, POG_DESIGNS, idx % 2);   // 第一局你先，第二局電腦先
+    // 每片都是不同的政治人物（從畫好頭像的人裡隨機挑）
+    const ids = HEADS_DONE.slice(); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    game = S.newGame(seedBase + idx, ids.map(cardDesign), idx % 2);   // 第一局你先，第二局電腦先
     rounds.push(game);
     for (const m of meshes.values()) scene.remove(m);
     meshes.clear();

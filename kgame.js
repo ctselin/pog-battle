@@ -154,7 +154,19 @@
     g.fillStyle = design.ink; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '900 120px "Microsoft JhengHei","Noto Sans TC",serif'; g.fillText(design.short, 128, 112);
     g.font = '800 40px "Microsoft JhengHei","Noto Sans TC",sans-serif'; g.fillText(design.name, 128, 196);
-    const t = new THREE.CanvasTexture(c); nameCache.set(design.name, t); return t;
+    const t = new THREE.CanvasTexture(c); nameCache.set(design.name, t);
+    if (design.img) {                                  // 有頭像：名字縮到下面，頭像放中間
+      const im = new Image();
+      im.onload = () => {
+        g.fillStyle = '#fff'; g.beginPath(); g.arc(128, 128, 104, 0, 7); g.fill();
+        g.save(); g.beginPath(); g.arc(128, 128, 104, 0, 7); g.clip(); g.drawImage(im, 38, 14, 180, 180);
+        g.fillStyle = design.ring; g.fillRect(0, 186, 256, 40); g.fillStyle = '#fff';
+        g.font = '900 30px "Microsoft JhengHei","Noto Sans TC",sans-serif'; g.fillText(design.name, 128, 207); g.restore();
+        t.needsUpdate = true;
+      };
+      im.src = design.img;
+    }
+    return t;
   }
   function makePiece(p) {
     const design = typeof p.design === 'object' && p.design ? p.design : POG_DESIGNS[p.owner];

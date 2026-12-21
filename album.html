@@ -41,8 +41,8 @@
 <body>
 <main id="app"></main>
 <div class="panel" id="panel"><div id="panelIn"></div></div>
-<script src="collect.js?v=1221031055"></script>
-<script src="designs.js?v=1221031055"></script>
+<script src="collect.js?v=1221032702"></script>
+<script src="designs.js?v=1221032702"></script>
 <script>
 (function () {
   const C = window.Collect, KEY = 'pog-collect-v1', $ = id => document.getElementById(id);
@@ -50,6 +50,13 @@
   let s = null, toast = '';
   try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
   const save = () => localStorage.setItem(KEY, JSON.stringify(s));
+  // 名單換過人：舊存檔裡已經不在名單上的牌拿掉（換成同陣營的新人）
+  if (s) {
+    const fix = o => { for (const id of Object.keys(o)) if (!C.byId[id]) { const f = id === 'tsai-pj' ? 'chen-ch' : null; if (f) o[f] = (o[f] || 0) + o[id]; delete o[id]; } };
+    fix(s.hand); fix(s.album); for (const r of Object.values(s.rivals)) fix(r);
+    if (s.pending && [...s.pending.mine, ...s.pending.theirs].some(id => !C.byId[id])) s.pending = null;
+    save();
+  }
 
   // 對戰打完回來：結算一次
   try {
