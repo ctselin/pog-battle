@@ -1,0 +1,123 @@
+// 收集模式的規則（純計算，瀏覽器和 node 測試共用）。
+// 機車人的規則＋店長補的：選陣營或中壢；拿到的是另外兩個陣營混在一起的牌（選綠→白＋藍）；起手 20 張會重複；
+// 收集本集滿自己陣營 10 人（中壢集滿 30 人得川普大片）；跟電腦對手各押 3 張對戰；3 張同一人換 1 張缺的；手上少於 3 張會補。
+(function (root) {
+  const FACTIONS = ['blue', 'green', 'white'];
+  const FNAME = { blue: '藍', green: '綠', white: '白', zhongli: '中壢' };
+  // 選這邊 → 拿到哪些陣營的牌：另外兩邊隨機混（機車人：選綠手上會隨機有白跟藍）；中壢三邊
+  const HOLDS = { blue: ['green', 'white'], green: ['white', 'blue'], white: ['blue', 'green'], zhongli: ['blue', 'green', 'white'] };
+  const poolOf = side => HOLDS[side].flatMap(ofFaction);
+  const KINDS = ['round', 'octa', 'star'];
+  // 30 位：代號（對應圖檔）、換字名、陣營。片形照順序輪流配，每人固定
+  const ROSTER = [
+    ['chiang', '蔣腕鞍', 'blue'], ['cheng', '鄭力聞', 'blue'], ['lu', '盧袖宴', 'blue'], ['hsieh', '謝隆界', 'blue'], ['li', '李似穿', 'blue'],
+    ['chang', '張扇正', 'blue'], ['chiangcc', '江起晨', 'blue'], ['ko-ce', '柯智恩', 'blue'], ['han', '韓國愉', 'blue'], ['hou', '侯有怡', 'blue'],
+    ['shen', '沈博陽', 'green'], ['lai', '賴青得', 'green'], ['ho', '何心淳', 'green'], ['cho', '卓容太', 'green'], ['su', '蘇悄惠', 'green'],
+    ['chen-tf', '陳婷飛', 'green'], ['lai-jl', '賴睿龍', 'green'], ['hsiao', '蕭每勤', 'green'], ['chen-cm', '陳奇麥', 'green'], ['tsai', '蔡鷹聞', 'green'],
+    ['ko', '柯聞喆', 'white'], ['huang-kc', '黃國菖', 'white'], ['chen-sh', '陳士宣', 'white'], ['huang-cy', '黃靜迎', 'white'], ['chang-ck', '張起凱', 'white'],
+    ['kao', '高宏鞍', 'white'], ['chou', '周余休', 'white'], ['chiang-hs', '江河數', 'white'], ['huang-ss', '黃山山', 'white'], ['tsai-pj', '蔡必儒', 'white'],
+  ].map(([id, name, faction], i) => ({ id, name, faction, kind: KINDS[i % 3] }));
+  const byId = Object.fromEntries(ROSTER.map(p => [p.id, p]));
+  const ofFaction = f => ROSTER.filter(p => p.faction === f);
+
+  const START = 20, STAKE = 3, FLOOR = 3, SWAP = 3;
+  // 三個電腦對手：各自選了一個陣營，所以手上是那邊「拿到」的牌
+  const RIVALS = [
+    { id: 'r-blue', name: '阿明（選藍）', side: 'blue', skill: 0.35 },
+    { id: 'r-green', name: '阿芳（選綠）', side: 'green', skill: 0.45 },
+    { id: 'r-white', name: '小傑（選白）', side: 'white', skill: 0.55 },
+  ];
+
+  function rng(seed) {
+    let s = (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0 || 1;
+    const next = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+    for (let i = 0; i < 8; i++) next();
+    return next;
+  }
+  const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
+
+  // 發牌：side 是選的陣營（或 zhongli），回傳 { 代號: 張數 }
+  function deal(side, n, r) {
+    const hand = {};
+    const pools = side === 'zhongli' ? FACTIONS.map(ofFaction) : [poolOf(side)];
+    for (let i = 0; i < n; i++) {
+      const pool = side === 'zhongli' ? pools[i % 3] : pools[0];   // 中壢：三邊輪流，平均分配；其他：兩邊隨機混
+      const p = pick(r, pool); hand[p.id] = (hand[p.id] || 0) + 1;
+    }
+    return hand;
+  }
+  const count = hand => Object.values(hand).reduce((a, b) => a + b, 0);
+  const add = (hand, id, n) => { hand[id] = (hand[id] || 0) + (n == null ? 1 : n); if (hand[id] <= 0) delete hand[id]; };
+
+  // 收集目標：自己陣營 10 人；中壢 30 人
+  const targets = side => side === 'zhongli' ? ROSTER.map(p => p.id) : ofFaction(side).map(p => p.id);
+  const missing = s => targets(s.side).filter(id => !s.album[id]);
+  const done = s => missing(s).length === 0;
+
+  function newSave(side, seed) {
+    if (!(side in FNAME)) throw new Error('沒有這個陣營');
+    const r = rng(seed);
+    const s = { v: 1, side, seed, turn: 0, hand: deal(side, START, r), album: {}, rivals: {}, log: [], reward: null };
+    for (const rv of RIVALS) s.rivals[rv.id] = deal(rv.side, START, r);
+    paste(s);
+    return s;
+  }
+  // 拿到自己要收集的人：第一張自動貼進收集本（貼了就不會再輸掉）
+  function paste(s) {
+    const got = [];
+    for (const id of targets(s.side)) if (!s.album[id] && s.hand[id]) { s.album[id] = true; add(s.hand, id, -1); got.push(id); }
+    if (!s.reward && done(s)) s.reward = s.side === 'zhongli' ? 'trump' : 'badge-' + s.side;
+    return got;
+  }
+
+  // 暗押：雙方各自蓋 3 張，同時翻開。電腦不看玩家押什麼。
+  // 電腦對手押哪 3 張：手上有玩家缺的就至少押 1 張（不然永遠贏不到），其他押重複最多的
+  function rivalStake(s, rivalId, r) {
+    const h = { ...s.rivals[rivalId] }, out = [];
+    const need = missing(s).filter(id => h[id]);
+    if (need.length) { const id = pick(r, need); out.push(id); add(h, id, -1); }
+    while (out.length < STAKE && count(h) > 0) {
+      const ids = Object.keys(h).sort((a, b) => h[b] - h[a] || (r() - 0.5));
+      const id = ids[0]; out.push(id); add(h, id, -1);
+    }
+    return out;
+  }
+  // 玩家押的 3 張要真的在手上
+  function validStake(s, ids) {
+    if (!Array.isArray(ids) || ids.length !== Math.min(STAKE, count(s.hand))) return false;
+    const h = { ...s.hand };
+    for (const id of ids) { if (!h[id]) return false; add(h, id, -1); }
+    return true;
+  }
+
+  // 對戰結算：mine/theirs 是押的代號；wonByMe/wonByThem 是被對方收走的代號
+  function settle(s, rivalId, mine, theirs, wonByMe, wonByThem) {
+    const rh = s.rivals[rivalId];
+    const take = (list, from, want) => { const left = [...list]; for (const id of want) { const i = left.indexOf(id); if (i < 0) throw new Error('結算的牌不在押注裡：' + id); left.splice(i, 1); } return left; };
+    take(theirs, rh, wonByMe); take(mine, s.hand, wonByThem);
+    for (const id of wonByMe) { add(rh, id, -1); add(s.hand, id, 1); }
+    for (const id of wonByThem) { add(s.hand, id, -1); add(rh, id, 1); }
+    const pasted = paste(s);
+    const r = rng(s.seed * 31 + ++s.turn);
+    // 保底：玩家手上少於 3 張補到 3 張；對手少於 6 張補到 10 張
+    let gift = 0;
+    while (count(s.hand) < FLOOR) { const p = pick(r, poolOf(s.side)); add(s.hand, p.id); gift++; }
+    const rv = RIVALS.find(x => x.id === rivalId);
+    if (count(rh) < 6) { const d = deal(rv.side, 10 - count(rh), r); for (const id in d) add(rh, id, d[id]); }
+    pasted.push(...paste(s));
+    s.log.unshift({ t: s.turn, rival: rivalId, won: wonByMe, lost: wonByThem, pasted, gift });
+    s.log.length = Math.min(s.log.length, 30);
+    return { pasted, gift, reward: s.reward };
+  }
+
+  // 換卡：3 張同一個人 → 換 1 張收集本缺的
+  function swap(s, giveId, wantId) {
+    if ((s.hand[giveId] || 0) < SWAP) throw new Error('要 3 張同一個人才能換');
+    if (!missing(s).includes(wantId)) throw new Error('只能換收集本缺的人');
+    add(s.hand, giveId, -SWAP); add(s.hand, wantId, 1);
+    return paste(s);
+  }
+
+  const api = { FACTIONS, FNAME, HOLDS, poolOf, ROSTER, RIVALS, START, STAKE, FLOOR, SWAP, byId, ofFaction, rng, deal, count, targets, missing, done, newSave, paste, rivalStake, validStake, settle, swap };
+  if (typeof module !== 'undefined') module.exports = api; else root.Collect = api;
+})(this);

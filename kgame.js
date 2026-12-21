@@ -17,6 +17,10 @@
   scene.background = new THREE.Color('#2b2420');
   const camera = new THREE.PerspectiveCamera(45, 1, 1, 300);
   const debug = /[?&]debug/.test(location.search);
+  // 收集模式：從收集本帶過來的對戰（雙方押的 3 張、對手是誰）
+  let match = null;
+  try { if (/[?&]match/.test(location.search)) match = JSON.parse(sessionStorage.getItem('pog-match') || 'null'); } catch (e) { match = null; }
+  const lineups = match ? [match.mine, match.theirs].map(ids => ids.map(id => ({ kind: Collect.byId[id].kind, card: id, design: cardDesign(id) }))) : null;
   let dirty = 2; const redraw = () => { dirty = 2; };
   const V = (x, y, z) => new THREE.Vector3(x, z || 0, -y);
 
@@ -139,8 +143,21 @@
   }
 
   // 全部用厚塑膠片：電腦有塑膠圖；你這邊先不放圖（等賴清德塑膠片）
+  // 還沒有頭像的牌：上面印名字（像模具上壓的字）
+  const nameCache = new Map();
+  function nameTex(design) {
+    if (nameCache.has(design.name)) return nameCache.get(design.name);
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = design.ring; g.beginPath(); g.arc(128, 128, 120, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(128, 128, 104, 0, 7); g.fill();
+    g.fillStyle = design.ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 120px "Microsoft JhengHei","Noto Sans TC",serif'; g.fillText(design.short, 128, 112);
+    g.font = '800 40px "Microsoft JhengHei","Noto Sans TC",sans-serif'; g.fillText(design.name, 128, 196);
+    const t = new THREE.CanvasTexture(c); nameCache.set(design.name, t); return t;
+  }
   function makePiece(p) {
-    const design = POG_DESIGNS[p.owner];
+    const design = typeof p.design === 'object' && p.design ? p.design : POG_DESIGNS[p.owner];
     if (design.plastic && p.kind === 'octa') return makePlastic(p, design);   // 八角形：用整張鏤空圖
     const kind = K.KINDS[p.kind], color = COLORS[p.owner][K.LINEUP.indexOf(p.kind)], th = PLASTIC_TH[p.kind] * 1.6;   // 跟鏤空八角一樣厚
     const geo = new THREE.ExtrudeGeometry(shapeOf(kind, kind.r), { depth: th, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.12, bevelSegments: 3, curveSegments: 32 });
@@ -153,7 +170,11 @@
     rimGeo.rotateX(-Math.PI / 2);
     const rim = new THREE.Mesh(rimGeo, new THREE.MeshPhongMaterial({ color: new THREE.Color(color).multiplyScalar(0.6), transparent: true, opacity: 0.55, shininess: 200, specular: '#ffffff' }));
     holder.add(rim);
-    if (!design.plastic) {                                 // 還沒有圖：上面壓一圈浮雕紋路，像塑膠模具
+    if (!design.plastic && design.label) {                 // 收集模式還沒畫頭像的：印名字
+      const dr = kind.shape === 'star' ? kind.r * 0.62 : kind.r * 0.82;
+      const decal = new THREE.Mesh(new THREE.CircleGeometry(dr, 40), new THREE.MeshPhongMaterial({ map: nameTex(design), transparent: true, opacity: 0.92, shininess: 120, specular: '#ffffff', depthWrite: false }));
+      decal.rotation.x = -Math.PI / 2; decal.position.y = th + 0.1; holder.add(decal);
+    } else if (!design.plastic) {                          // 還沒有圖：上面壓一圈浮雕紋路，像塑膠模具
       const ringGeo = new THREE.RingGeometry(kind.r * 0.55, kind.r * 0.68, 40);
       const ring = new THREE.Mesh(ringGeo, new THREE.MeshPhongMaterial({ color: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.45), transparent: true, opacity: 0.7, shininess: 200, specular: '#ffffff', depthWrite: false }));
       ring.rotation.x = -Math.PI / 2; ring.position.y = th + 0.1; holder.add(ring);
@@ -229,7 +250,7 @@
   }
 
   function startRound(starter) {
-    game = K.newGame(seedBase + rounds.length, starter, POG_DESIGNS);
+    game = K.newGame(seedBase + rounds.length, starter, POG_DESIGNS, lineups);
     rounds.push(game);
     for (const m of meshes.values()) scene.remove(m);
     meshes.clear();
@@ -279,7 +300,7 @@
     layout(true);
     meshes.get(p.id).position.copy(V(f.x, f.y, 0));
     const k = K.KINDS[p.kind];
-    $('pickName').textContent = `${k.name}（${pickIdx + 1}/${h.length}）`;
+    $('pickName').textContent = `${p.card ? Collect.byId[p.card].name + '・' : ''}${k.name}（${pickIdx + 1}/${h.length}）`;
     $('pickNote').textContent = k.note;
     $('pick').style.display = phase === 'aim' ? 'flex' : 'none';
     redraw();
@@ -376,7 +397,7 @@
   // ---- 電腦 ----
   function cpuTurn() {
     phase = 'cpu';
-    const c = K.aiChoose(game, null, 0.4);
+    const c = K.aiChoose(game, null, match ? match.skill : 0.4);
     const p = game.pieces.find(q => q.id === c.id);
     const f = p.onTable ? { x: p.x, y: p.y } : K.launchSpot(game, 1, p);
     if (!p.onTable) meshes.get(p.id).position.copy(V(f.x, f.y, 0));
@@ -494,6 +515,13 @@
     phase = 'end';
     $('endTitle').textContent = w === 0 ? '你贏了！' : w === 1 ? '電腦贏了' : '平手';
     $('endText').textContent = `正式局：你收走 ${game.won[0].length} 片，電腦收走 ${game.won[1].length} 片`;
+    if (match) {                                     // 把結果交回收集本（只結算一次）
+      const res = { id: match.id, wonByMe: game.won[0].map(p => p.card), wonByThem: game.won[1].map(p => p.card) };
+      sessionStorage.setItem('pog-match-result', JSON.stringify(res));
+      const nm = id => Collect.byId[id].name;
+      $('endText').innerHTML = `贏到：${res.wonByMe.map(nm).join('、') || '沒有'}<br>輸掉：${res.wonByThem.map(nm).join('、') || '沒有'}`;
+      $('again').textContent = '回收集本'; $('again').onclick = () => { location.href = 'album.html'; };
+    }
     $('end').style.display = 'flex';
   }
   $('again').onclick = () => { $('end').style.display = 'none'; rounds = []; seedBase += 7; startRound(0); };

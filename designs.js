@@ -1,8 +1,8 @@
 // 尪仔標圖案。img 有填就用圖檔（圓形頭像，正方形 PNG），沒有就畫暫代圖。
 // 試玩版／朋友版才放真人頭像；公開版要換成原創圖案。
 window.POG_DESIGNS = [
-  { name: '賴青得', short: '賴', ring: '#e2462f', bg: '#fff2c9', ink: '#7a1d10', img: 'art/lai.png', plastic: 'art/lai-plastic.png?v=1221025948' },
-  { name: '蔡鷹聞', short: '蔡', ring: '#2f8f4e', bg: '#e6f7df', ink: '#174a28', img: 'art/tsai.png', plastic: 'art/tsai-plastic.png?v=1221025948' },
+  { name: '賴青得', short: '賴', ring: '#e2462f', bg: '#fff2c9', ink: '#7a1d10', img: 'art/lai.png', plastic: 'art/lai-plastic.png?v=1221031055' },
+  { name: '蔡鷹聞', short: '蔡', ring: '#2f8f4e', bg: '#e6f7df', ink: '#174a28', img: 'art/tsai.png', plastic: 'art/tsai-plastic.png?v=1221031055' },
 ];
 window.POG_SLAMMER = { name: '王牌標', short: '王', ring: '#222', bg: '#ffd86b', ink: '#3a2a10', img: '' };
 
@@ -66,4 +66,15 @@ window.drawPogBack = function (size) {
   g.fillStyle = '#6d665a'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `900 ${size * 0.16}px "Microsoft JhengHei", serif`; g.fillText('尪仔標', m, m);
   return c;
+};
+
+// 收集模式：每張牌（政治人物）的圖。頭像畫好的才有圖，其他先用名字代替
+window.CARD_ART = {
+  lai: { img: 'art/lai.png', plastic: 'art/lai-plastic.png?v=1221031055' },
+  tsai: { img: 'art/tsai.png', plastic: 'art/tsai-plastic.png?v=1221031055' },
+};
+window.FACTION_COLOR = { blue: { ring: '#2f6fd8', bg: '#e3eeff', ink: '#14306b' }, green: { ring: '#2f8f4e', bg: '#e6f7df', ink: '#174a28' }, white: { ring: '#8a8f98', bg: '#f4f4f4', ink: '#33363b' } };
+window.cardDesign = function (id) {
+  const p = window.Collect.byId[id], c = window.FACTION_COLOR[p.faction], art = window.CARD_ART[id] || {};
+  return Object.assign({ name: p.name, short: p.name[0], label: true }, c, art);
 };

@@ -39,14 +39,16 @@
   const HOME = [{ x: 0, y: -11.5 }, { x: 0, y: 11.5 }];   // 離中間的距離不變，場地變大是四周多出空間
 
   // 開局：雙方各 3 片在手上。後手先放一片在中間當「底」，先手開始彈。
-  function newGame(seed, starter, designs) {
+  // lineups（可省略）：[[{kind, card, design}, …], […]]，收集模式用押上桌的牌
+  function newGame(seed, starter, designs, lineups) {
     starter = starter || 0;
     const pieces = [];
     let id = 0;
-    for (const owner of [0, 1]) for (const k of LINEUP) {
-      pieces.push(Object.assign({ id: id++, owner, kind: k, x: 0, y: 0, vx: 0, vy: 0, onTable: false, design: designs ? designs[owner] : owner }, KINDS[k]));
+    for (const owner of [0, 1]) {
+      const list = lineups ? lineups[owner] : LINEUP.map(k => ({ kind: k }));
+      for (const it of list) pieces.push(Object.assign({ id: id++, owner, kind: it.kind, card: it.card || null, x: 0, y: 0, vx: 0, vy: 0, onTable: false, design: it.design || (designs ? designs[owner] : owner) }, KINDS[it.kind]));
     }
-    const base = pieces.find(p => p.owner === 1 - starter && p.kind === 'round');
+    const base = pieces.find(p => p.owner === 1 - starter && p.kind === 'round') || pieces.find(p => p.owner === 1 - starter);
     base.onTable = true; base.x = 0; base.y = 0;
     return { seed, r: rng(seed), pieces, turn: starter, turnCount: 0, won: [[], []], over: false };
   }
