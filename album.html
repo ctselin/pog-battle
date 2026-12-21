@@ -50,9 +50,9 @@
 <body>
 <main id="app"></main>
 <div class="panel" id="panel"><div id="panelIn"></div></div>
-<script src="collect.js?v=1221043326"></script>
-<script src="designs.js?v=1221043326"></script>
-<script src="catch.js?v=1221043326"></script>
+<script src="collect.js?v=1221043632"></script>
+<script src="designs.js?v=1221043632"></script>
+<script src="catch.js?v=1221043632"></script>
 <script>
 (function () {
   const C = window.Collect, KEY = 'pog-collect-v1', $ = id => document.getElementById(id);
@@ -174,11 +174,10 @@
   function acePool() { const t = C.targets(s.side); return C.ROSTER.map(p => p.id).filter(id => s.side === 'zhongli' || !t.includes(id)); }
   function ace() { return s.ace && acePool().includes(s.ace) ? s.ace : null; }
   function acePanel() {
-    panel(`<h2>挑你的王牌</h2><p class="mute">挑一個你不喜歡的人，拿他去打。<br>他會一直跟著你，不能換。</p>
+    panel(`<h2>挑你的王牌</h2>
       <div class="grid">${acePool().map(id => card(id)).join('')}</div>`);
     for (const c of document.querySelectorAll('#panelIn .card')) c.onclick = () => {
       const id = c.dataset.id;
-      if (!confirm(`王牌就是「${C.byId[id].name}」？選了不能換。`)) return;
       s.ace = id; save(); close(); render();
       try { const cp = (window.CATCH || {})[s.ace]; const u = new SpeechSynthesisUtterance(cp && cp.length ? cp[0] : `去吧！${C.byId[s.ace].name}！`); u.lang = 'zh-TW'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { }
     };
