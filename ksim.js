@@ -6,14 +6,17 @@
   const MAX_SPEED = 75;      // 彈得最快
   const DT = 1 / 120;
   const MAX_TURNS = 20;      // 一局兩人合計最多幾彈
-  const COVER = 0.45;        // 重疊超過小的那片半徑的幾成，算「壓住」
+  const COVER = 0.55;        // 重疊超過小的那片半徑的幾成，算「壓住」
   const RIDE_BASE = 26;      // 撞上去時超過這個速度才滑得上去（再乘厚薄、除以翹度）
+  // 「摳一下會跳」：放開後片先跳起來飛一段，落地才開始滑；落地會掉速、會偏
+  const HOP_T = (v, k) => (0.06 + v * 0.0022) * k.curl;            // 空中幾秒（翹的跳比較久）
+  const LAND_KEEP = 0.55;                                          // 落地後剩下幾成速度
 
   // 三種 K 片，兩邊一樣。強項和代價都有。
   const KINDS = {
-    round: { name: '圓片', shape: 'round', r: 2.6, mass: 1.0, thick: 1.0, curl: 1.0, note: '普通，最好控制' },
-    octa:  { name: '厚八角', shape: 'octa', r: 2.8, mass: 1.5, thick: 1.3, curl: 0.85, note: '很難被壓，撞人很痛；自己較難爬上別人' },
-    star:  { name: '烤翹星', shape: 'star', r: 2.4, mass: 0.75, thick: 0.85, curl: 1.6, note: '很會爬上別人；輕，容易被撞走、被壓' },
+    round: { name: '圓片', shape: 'round', r: 2.6, mass: 1.0, thick: 1.0, curl: 1.0, wobble: 1.0, note: '普通，最好控制' },
+    octa:  { name: '厚八角', shape: 'octa', r: 2.8, mass: 1.5, thick: 1.3, curl: 0.8, wobble: 0.8, note: '很難被壓，撞人很痛；跳得低，自己較難壓上別人' },
+    star:  { name: '烤翹星', shape: 'star', r: 2.4, mass: 0.75, thick: 0.85, curl: 1.5, wobble: 1.4, note: '輕輕摳就跳很遠、能跳過擋路的片；但落點最不穩，又輕又容易被壓' },
   };
   const LINEUP = ['round', 'octa', 'star'];
 
@@ -63,18 +66,45 @@
     if (!p.onTable) { Object.assign(p, launchSpot(g, who, p)); p.onTable = true; }
     const sp = Math.hypot(vx, vy);
     if (sp > MAX_SPEED) { vx *= MAX_SPEED / sp; vy *= MAX_SPEED / sp; }
+    // 人手（指甲）摳出去的誤差：越大力、越翹，偏得越多
+    const v0 = Math.hypot(vx, vy), noisy = g.noise !== false;
+    const jitter = noisy ? gauss(g.r) * (0.03 + v0 * 0.0018) * p.wobble : 0;
+    const ca = Math.cos(jitter), sa = Math.sin(jitter);
+    [vx, vy] = [vx * ca - vy * sa, vx * sa + vy * ca];
+    const hopT = HOP_T(v0, p) * (noisy ? 1 + gauss(g.r) * 0.2 * p.wobble : 1);
+    const hopH = 0.6 + v0 * 0.03 * p.curl;
     p.vx = vx; p.vy = vy;
     const riding = new Map();          // 正在「爬上去」的兩片，不互撞：key → 在上面那片的 id
     const frames = [];
     const events = [];
     const live = () => table(g);
+    let airborne = true;
     for (let step = 0; step < 120 * 8; step++) {
       let moving = false;
+      const t = step * DT;
+      if (airborne && t >= hopT) {                     // 落地
+        airborne = false;
+        const keep = LAND_KEEP * (noisy ? 1 + gauss(g.r) * 0.14 * p.wobble : 1);
+        const bend = noisy ? gauss(g.r) * 0.15 * p.wobble : 0, cb = Math.cos(bend), sb = Math.sin(bend);
+        [p.vx, p.vy] = [(p.vx * cb - p.vy * sb) * keep, (p.vx * sb + p.vy * cb) * keep];
+        events.push({ t, type: 'land', id: p.id });
+        for (const q of live()) {                       // 直接落在別片上面
+          if (q === p) continue;
+          if (Math.hypot(q.x - p.x, q.y - p.y) < q.r + p.r - 0.3) {
+            riding.set(Math.min(p.id, q.id) + '-' + Math.max(p.id, q.id), p.id);
+            events.push({ t, type: 'ride', id: p.id, on: q.id });
+          }
+        }
+      }
       for (const a of live()) {
         const s = Math.hypot(a.vx, a.vy);
         if (s === 0) continue;
         moving = true;
-        const ns = Math.max(0, s - FRICTION * DT);
+        // 在空中不減速；壓在別片上面時，對方越厚越滑、越容易滑下來
+        let fr = FRICTION;
+        if (a === p && airborne) fr = 0;
+        else { for (const [k, top] of riding) if (top === a.id) { const u = g.pieces.find(q => q.id === +k.split('-').find(x => +x !== a.id)); if (u) fr = FRICTION / Math.pow(u.thick, 2.5); } }
+        const ns = Math.max(0, s - fr * DT);
         a.vx *= ns / s; a.vy *= ns / s;
         a.x += a.vx * DT; a.y += a.vy * DT;
       }
@@ -82,6 +112,7 @@
       const L = live();
       for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
         const a = L[i], b = L[j], key = Math.min(a.id, b.id) + '-' + Math.max(a.id, b.id);
+        if (airborne && (a === p || b === p)) continue;  // 跳在空中，碰不到
         const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
         if (d >= min) { if (riding.has(key) && step > 0) riding.delete(key); continue; }
         if (riding.has(key)) continue;
@@ -105,8 +136,12 @@
         a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
         events.push({ t: step * DT, type: 'bump', a: a.id, b: b.id, power: rel });
       }
-      if (step % 2 === 0) { const tops = new Set(riding.values()); frames.push(L.map(q => ({ id: q.id, x: q.x, y: q.y, top: tops.has(q.id) }))); }
-      if (!moving) break;
+      if (step % 2 === 0) {
+        const tops = new Set(riding.values());
+        const k = t / hopT, z = airborne ? 4 * hopH * k * (1 - k) : 0;
+        frames.push(L.map(q => ({ id: q.id, x: q.x, y: q.y, top: tops.has(q.id), z: q === p ? z : 0 })));
+      }
+      if (!moving && !airborne) break;
     }
     for (const q of g.pieces) { q.vx = q.vy = 0; }
 
@@ -141,8 +176,14 @@
     return a > b ? 0 : b > a ? 1 : -1;
   }
 
-  // 不考慮碰撞時，這個初速會停在多遠
-  const stopDist = v => v * v / (2 * FRICTION);
+  // 不考慮碰撞、不帶誤差時，這個初速會停在多遠（跳一段＋滑一段）
+  function stopDist(v, k) { k = k || KINDS.round; const vl = v * LAND_KEEP; return v * HOP_T(v, k) + vl * vl / (2 * FRICTION); }
+  // 要停在 d 公分外（落在 target 上面時，會在上面滑得比較遠）
+  function speedFor(d, k, target) {
+    let lo = 1, hi = MAX_SPEED;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; (stopDist(m, k) < d ? lo = m : hi = m); }
+    return lo;
+  }
 
   // 電腦：挑一片對方的當目標，算好速度，帶一點誤差。skill 0~1
   function aiChoose(g, r, skill) {
@@ -169,12 +210,9 @@
       return { id: p.id, vx: -from.x / (d || 1) * v, vy: -from.y / (d || 1) * v };
     }
     const { p, t, from, d } = best;
-    const need = RIDE_BASE * t.thick / p.curl;
-    const contact = d - (p.r + t.r);
-    // 撞上時的速度：爬上去後剛好停在對方正上方（爬上去會慢兩成），但至少要爬得上去
-    const vc = Math.max(need + 2, Math.sqrt(2 * FRICTION * (p.r + t.r) * 0.75) / 0.8);
-    let v = Math.sqrt(vc * vc + 2 * FRICTION * Math.max(0, contact));
-    v *= 1 + gauss(r) * (0.22 - 0.2 * skill);
+    // 目標：跳過去落在對方身上或旁邊，滑到剛好停在對方正上方
+    let v = speedFor(d, p, t);
+    v *= 1 + gauss(r) * (0.3 - 0.26 * skill);
     const ang = Math.atan2(t.y - from.y, t.x - from.x) + gauss(r) * (0.12 - 0.11 * skill);
     return { id: p.id, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v };
   }
@@ -182,6 +220,6 @@
   // 先假後真：第一局熱身不算，第二局才算。熱身輸的人第二局先彈（平手由電腦先）。
   function realStarter(warmup) { const w = winner(warmup); return w === 0 ? 1 : 0; }
 
-  const api = { MAT, FRICTION, MAX_SPEED, MAX_TURNS, COVER, RIDE_BASE, KINDS, LINEUP, HOME, rng, newGame, flick, winner, aiChoose, stopDist, launchSpot, realStarter, hand, table };
+  const api = { MAT, FRICTION, MAX_SPEED, MAX_TURNS, COVER, RIDE_BASE, KINDS, LINEUP, HOME, rng, newGame, flick, speedFor, HOP_T, LAND_KEEP, winner, aiChoose, stopDist, launchSpot, realStarter, hand, table };
   if (typeof module !== 'undefined') module.exports = api; else root.KSim = api;
 })(this);

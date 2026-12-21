@@ -199,8 +199,7 @@
     aimLine.position.copy(V(f.x, f.y, 0.5));
     aimLine.rotation.y = Math.atan2(-ux, uy);
     aimMat.color.set(vel.v > K.MAX_SPEED * 0.9 ? '#ff6a3d' : '#ffffff');
-    const sd = K.stopDist(vel.v);
-    stopDot.visible = true; stopDot.position.copy(V(f.x + ux * sd, f.y + uy * sd, 0.06));
+    // 不畫預計停的點：真的玩時也不知道會跳到哪（機車人：太容易）
   }
   function clearAim() { aimLine.visible = stopDot.visible = pickRing.visible = false; redraw(); }
   canvas.addEventListener('pointerdown', ev => {
@@ -244,7 +243,7 @@
   // ---- 電腦 ----
   function cpuTurn() {
     phase = 'cpu';
-    const c = K.aiChoose(game, null, 0.55);
+    const c = K.aiChoose(game, null, 0.4);
     const p = game.pieces.find(q => q.id === c.id);
     const f = p.onTable ? { x: p.x, y: p.y } : K.launchSpot(game, 1, p);
     if (!p.onTable) meshes.get(p.id).position.copy(V(f.x, f.y, 0));
@@ -262,18 +261,20 @@
     phase = 'move';
     $('tip').style.opacity = 0;
     const res = K.flick(game, id, vx, vy);
-    const t0 = performance.now(), step = 1000 / 60;
+    const t0 = performance.now(), step = 1000 / 60 / 0.55;   // 放慢播放，看得到跳
     let ev = 0;
     sound('tick', 0.3);
     anim = now => {
       const i = Math.min(res.frames.length - 1, Math.floor((now - t0) / step));
       for (const f of res.frames[i]) {
         const h = meshes.get(f.id); if (!h) continue;
-        h.position.copy(V(f.x, f.y, f.top ? 0.4 : 0));
+        h.position.copy(V(f.x, f.y, f.z ? f.z * 1.8 : f.top ? 0.4 : 0));
+        h.rotation.x = f.z ? Math.sin(f.z) * 0.25 : 0;    // 跳起來時有點翻
       }
       while (ev < res.events.length && res.events[ev].t * 1000 <= now - t0) {
         const e = res.events[ev++];
         if (e.type === 'bump') sound('tick', Math.min(1, e.power / 40));
+        if (e.type === 'land') sound('tick', 0.5);
       }
       if (i >= res.frames.length - 1) { anim = null; afterFlick(res); }
     };
