@@ -10,10 +10,17 @@
   #hud { position: fixed; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; padding: 10px 14px; font-size: 17px; background: linear-gradient(#000a, #0000); font-weight: 700; text-shadow: 0 2px 3px #000a; pointer-events: none; }
   #hud .me { color: #ffd86b; } #hud .cpu { color: #8fd0ff; }
   #msg { position: fixed; left: 0; right: 0; top: 50px; color: #fff; -webkit-text-stroke: 1px #0008; text-align: center; font-size: 22px; font-weight: 900; text-shadow: 0 2px 4px #000c; pointer-events: none; transition: opacity .3s; }
-  #tip { position: fixed; left: 12px; right: 12px; bottom: 14px; padding: 6px 10px; border-radius: 10px; background: #0008; text-align: center; font-size: 15px; opacity: .85; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #tip { position: fixed; left: 12px; right: 12px; top: 84px; font-size: 13px !important; padding: 6px 10px; border-radius: 10px; background: #0008; text-align: center; font-size: 15px; opacity: .85; text-shadow: 0 1px 3px #000; pointer-events: none; }
   #power { position: fixed; left: 50%; bottom: 60px; width: 240px; height: 18px; margin-left: -120px; border-radius: 7px; background: #0006; border: 2px solid #fff8; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
   #power i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fd36f, #ffd84a 55%, #ff6a3d 75%, #d8233a); }
   #power b { position: absolute; top: -2px; bottom: -2px; left: 50%; width: 30%; border: 2px solid #fff; border-radius: 4px; }
+  #liftBox { position: fixed; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 800; text-shadow: 0 1px 3px #000; }
+  #liftBar { width: 30px; height: 170px; border-radius: 10px; background: #0007; border: 2px solid #fff9; position: relative; overflow: hidden; touch-action: none; }
+  #liftFill { position: absolute; left: 0; right: 0; bottom: 0; height: 35%; }
+  #liftBox small { font-size: 13px; }
+  #pick { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; background: #000a; border-radius: 12px; padding: 4px 6px; }
+  #pick button { font: inherit; font-size: 22px; font-weight: 900; width: 44px; height: 44px; border-radius: 10px; border: 0; background: #ffd86b; color: #3a2a10; }
+  #pick div { text-align: center; min-width: 150px; } #pick b { display: block; font-size: 16px; } #pick small { font-size: 12px; opacity: .85; }
   #end { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #000a; flex-direction: column; gap: 14px; }
   #end h1 { margin: 0; font-size: 34px; } #end p { margin: 0; font-size: 18px; }
   #end .back { color: #fff; font-size: 17px; }
@@ -24,11 +31,13 @@
 <canvas id="c"></canvas>
 <div id="hud"><span class="me">你 <b id="sMe">0</b></span><span id="round">熱身局</span><span class="cpu">電腦 <b id="sCpu">0</b></span></div>
 <div id="msg"></div>
-<div id="tip">按住你的片（暖色）往後拉，放開彈出去。停下來壓住對方的片就收走。<br><small>片會先跳一下再滑。圓片：最穩｜厚八角：很難被壓｜烤翹星：跳最遠但最不穩</small></div>
+<div id="tip">右邊「摳力」條調跳多高（低＝平射、高＝跳過擋路的片）。按住你的片往後拉，放開彈出去，有壓到就收走。<br><small>一次一片：場上那片被壓走，再從手上左右選一片</small></div>
+<div id="liftBox"><small>摳力</small><div id="liftBar"><div id="liftFill"></div></div><small id="liftVal">小跳</small></div>
+<div id="pick"><button id="pickL">◀</button><div><b id="pickName"></b><small id="pickNote"></small></div><button id="pickR">▶</button></div>
 <div id="end"><h1 id="endTitle"></h1><p id="endText"></p><button id="again">再玩一場</button><a href="./" class="back">回選單</a></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="ksim.js?v=12210227"></script>
-<script src="designs.js?v=12210227"></script>
-<script src="kgame.js?v=12210227"></script>
+<script src="ksim.js?v=12210232"></script>
+<script src="designs.js?v=12210232"></script>
+<script src="kgame.js?v=12210232"></script>
 </body>
 </html>

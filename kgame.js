@@ -44,6 +44,14 @@
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
   const chalk = new THREE.Mesh(new THREE.RingGeometry(K.MAT, K.MAT + 0.4, 96), new THREE.MeshBasicMaterial({ color: '#fdfdf6', transparent: true, opacity: 0.7 }));
   chalk.rotation.x = -Math.PI / 2; chalk.position.y = 0.02; scene.add(chalk);
+  // 外圍一圈矮牆，片撞到會彈回來
+  const wallMat = new THREE.MeshPhongMaterial({ color: '#8a5a32', shininess: 30 });
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(K.MAT + 0.9, K.MAT + 0.9, 1.6, 96, 1, true), wallMat);
+  wall.position.y = 0.8; wall.castShadow = true; wall.receiveShadow = true; scene.add(wall);
+  const wallIn = new THREE.Mesh(new THREE.CylinderGeometry(K.MAT + 0.15, K.MAT + 0.15, 1.6, 96, 1, true), new THREE.MeshPhongMaterial({ color: '#b07a48', side: THREE.BackSide }));
+  wallIn.position.y = 0.8; scene.add(wallIn);
+  const wallTop = new THREE.Mesh(new THREE.RingGeometry(K.MAT + 0.15, K.MAT + 0.9, 96), new THREE.MeshPhongMaterial({ color: '#c9925c' }));
+  wallTop.rotation.x = -Math.PI / 2; wallTop.position.y = 1.6; scene.add(wallTop);
 
   // ---- K 片的模型：半透明彩色塑膠，頭像像浮雕印在上面 ----
   const COLORS = [['#ff7a1a', '#ff3d4f', '#ffc21a'], ['#1fa3ff', '#2fcf5a', '#b44dff']];   // 你：暖色，電腦：冷色
@@ -233,7 +241,7 @@
   function nextTurn(delay) {
     phase = 'wait';
     setTimeout(() => {
-      if (game.turn === 0) { phase = 'aim'; $('tip').style.opacity = 0.9; redraw(); }
+      if (game.turn === 0) { phase = 'aim'; $('tip').style.opacity = 0.9; handChoice(); redraw(); }
       else cpuTurn();
     }, delay);
   }
@@ -246,6 +254,40 @@
   // ---- 操作：按住自己的片，往後拉，放開彈出去 ----
   const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   let holdId = null, held = null, from = null, pull = { x: 0, y: 0 };
+  // ---- 摳力條：手指往下摳的力氣，決定跳多高（0＝平射） ----
+  let lift = 0.35;
+  function showLift(v, cpu) {
+    $('liftFill').style.height = Math.round(v * 100) + '%';
+    $('liftFill').style.background = cpu ? 'linear-gradient(#8fd0ff,#2f7fd8)' : 'linear-gradient(#ffd84a,#ff6a3d)';
+    $('liftVal').textContent = v < 0.15 ? '平射' : v < 0.45 ? '小跳' : v < 0.75 ? '中跳' : '高跳';
+  }
+  (function liftBar() {
+    const bar = $('liftBar'); let id = null;
+    const set = ev => { const r = bar.getBoundingClientRect(); lift = Math.max(0, Math.min(1, (r.bottom - ev.clientY) / r.height)); showLift(lift); };
+    bar.addEventListener('pointerdown', ev => { if (phase === 'cpu' || phase === 'move') return; id = ev.pointerId; bar.setPointerCapture(id); set(ev); ev.stopPropagation(); });
+    bar.addEventListener('pointermove', ev => { if (ev.pointerId === id) set(ev); });
+    bar.addEventListener('pointerup', ev => { if (ev.pointerId === id) id = null; });
+    showLift(lift);
+  })();
+  // ---- 手上選片（一次一片）：沒有片在場上時，左右滑挑一片 ----
+  let pickIdx = 0;
+  function handChoice() {
+    if (K.active(game, 0)) { $('pick').style.display = 'none'; return null; }
+    const h = K.hand(game, 0); if (!h.length) return null;
+    pickIdx = (pickIdx + h.length) % h.length;
+    const p = h[pickIdx], f = K.launchSpot(game, 0, p);
+    layout(true);
+    meshes.get(p.id).position.copy(V(f.x, f.y, 0));
+    const k = K.KINDS[p.kind];
+    $('pickName').textContent = `${k.name}（${pickIdx + 1}/${h.length}）`;
+    $('pickNote').textContent = k.note;
+    $('pick').style.display = phase === 'aim' ? 'flex' : 'none';
+    redraw();
+    return p;
+  }
+  $('pickL').onclick = () => { pickIdx--; handChoice(); };
+  $('pickR').onclick = () => { pickIdx++; handChoice(); };
+  let swipe = null;
   const PULL_K = 4.2;                       // 拉 1 公分＝每秒 4.2 公分的速度
   function toTable(ev) {
     const r = canvas.getBoundingClientRect();
@@ -256,9 +298,14 @@
   }
   function pickAt(pt) {
     let best = null, bd = 1e9;
+    const choice = K.active(game, 0) ? null : K.hand(game, 0)[pickIdx];
     for (const p of game.pieces) {
       if (p.owner !== 0) continue;
-      const pos = p.onTable ? p : p._tray;
+      if (!p.onTable && !K.active(game, 0)) {              // 點手上其他片＝選它
+        if (p !== choice && Math.hypot(p._tray.x - pt.x, p._tray.y - pt.y) < p.r + 1.5) { pickIdx = K.hand(game, 0).indexOf(p); handChoice(); return 'picked'; }
+      }
+      if (!K.playable(game, 0).includes(p) || (!p.onTable && p !== choice)) continue;
+      const pos = p.onTable ? p : K.launchSpot(game, 0, p);
       const d = Math.hypot(pos.x - pt.x, pos.y - pt.y);
       if (d < p.r + 2.2 && d < bd) { best = p; bd = d; }
     }
@@ -282,15 +329,25 @@
   canvas.addEventListener('pointerdown', ev => {
     if (phase !== 'aim' || holdId !== null) return;
     const pt = toTable(ev); if (!pt) return;
-    const p = pickAt(pt); if (!p) { say('按住你自己的片（暖色的），往後拉', 1500); return; }
+    const p = pickAt(pt);
+    if (p === 'picked') return;
+    if (!p) {                                                     // 在空白處左右滑＝換手上的片
+      if (!K.active(game, 0)) { swipe = { id: ev.pointerId, x: ev.clientX }; return; }
+      say('按住你場上的那片，往後拉', 1500); return;
+    }
     holdId = ev.pointerId; held = p;
     from = p.onTable ? { x: p.x, y: p.y } : K.launchSpot(game, 0, p);
     if (!p.onTable) meshes.get(p.id).position.copy(V(from.x, from.y, 0));
     pull = { x: 0, y: 0 };
     pickRing.visible = true; pickRing.position.copy(V(from.x, from.y, 0.05));
-    $('tip').style.opacity = 0;
+    $('tip').style.opacity = 0; $('pick').style.display = 'none';
     try { canvas.setPointerCapture(ev.pointerId); } catch (e) { }
     redraw();
+  });
+  canvas.addEventListener('pointerup', ev => {
+    if (!swipe || ev.pointerId !== swipe.id) return;
+    const dx = ev.clientX - swipe.x; swipe = null;
+    if (Math.abs(dx) > 30) { pickIdx += dx < 0 ? 1 : -1; handChoice(); }
   });
   canvas.addEventListener('pointermove', ev => {
     if (ev.pointerId !== holdId) return;
@@ -301,17 +358,16 @@
   function cancelAim() {
     if (holdId === null) return;
     holdId = null; clearAim();
-    if (held && !held.onTable) layout(true);
     held = null;
-    if (phase === 'aim') $('tip').style.opacity = 0.9;
+    if (phase === 'aim') { $('tip').style.opacity = 0.9; handChoice(); }
   }
   canvas.addEventListener('pointerup', ev => {
     if (ev.pointerId !== holdId || phase !== 'aim') return;
     const pt = toTable(ev); if (pt) pull = { x: from.x - pt.x, y: from.y - pt.y };
     const vel = velocity(), p = held;
     holdId = null; held = null; clearAim();
-    if (!vel) { if (!p.onTable) layout(true); $('tip').style.opacity = 0.9; return; }
-    doFlick(p.id, vel.vx, vel.vy);
+    if (!vel) { $('tip').style.opacity = 0.9; handChoice(); return; }
+    doFlick(p.id, vel.vx, vel.vy, lift);
   });
   canvas.addEventListener('pointercancel', ev => { if (ev.pointerId === holdId) cancelAim(); });
   canvas.addEventListener('lostpointercapture', ev => { if (ev.pointerId === holdId) cancelAim(); });
@@ -329,7 +385,8 @@
     anim = now => {                                  // 電腦也看得到它在拉
       const k = Math.min(1, (now - t0) / 800);
       showAim(f, { vx: c.vx / v * v * k, vy: c.vy / v * v * k, v: Math.max(0.01, v * k) });
-      if (k >= 1) { anim = null; setTimeout(() => { clearAim(); doFlick(c.id, c.vx, c.vy); }, 200); }
+      showLift(c.lift * k, true);
+      if (k >= 1) { anim = null; setTimeout(() => { clearAim(); showLift(lift); doFlick(c.id, c.vx, c.vy, c.lift); }, 300); }
     };
   }
 
@@ -339,10 +396,10 @@
   const dust = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.2, 40), dustMat);
   dust.rotation.x = -Math.PI / 2; dust.visible = false; scene.add(dust);
 
-  function doFlick(id, vx, vy) {
+  function doFlick(id, vx, vy, lf) {
     phase = 'move';
-    $('tip').style.opacity = 0;
-    const res = K.flick(game, id, vx, vy);
+    $('tip').style.opacity = 0; $('pick').style.display = 'none';
+    const res = K.flick(game, id, vx, vy, lf);
     // 時間軸：空中的格子慢放（看得到跳），滑行的格子正常偏慢
     const F = res.frames, AIR = 1000 / 60 / 0.22, SLIDE = 1000 / 60 / 0.6;
     const air = F.map(fr => { const m = fr.find(q => q.id === res.pieceId); return !!(m && m.z > 0); });
@@ -367,7 +424,7 @@
         const h = meshes.get(a.id); if (!h) continue;
         const b = B.find(q => q.id === a.id) || a;
         const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
-        let z = (a.z + (b.z - a.z) * k) * 3.2 + (a.top ? 1.1 : 0);
+        let z = (a.z + (b.z - a.z) * k) * 1.2 + (a.top ? 1.1 : 0);
         h.quaternion.identity();
         if (a.id === res.pieceId) {
           const flyK = landIdx > 0 ? Math.min(1, t / at[landIdx]) : 1;
@@ -394,6 +451,7 @@
         const e = evs[ev++];
         if (e.type === 'bump') { sound('clack', Math.min(1, e.power / 30)); shake = Math.max(shake, Math.min(0.5, e.power / 60)); }
         if (e.type === 'land') { sound('clack', 0.7); shake = Math.max(shake, 0.25); }
+        if (e.type === 'wall') { sound('tick', Math.min(1, e.power / 30)); shake = Math.max(shake, Math.min(0.35, e.power / 80)); }
       }
       if (t >= total) { dust.visible = false; anim = null; afterFlick(res); }
     };
@@ -405,7 +463,7 @@
     let text;
     if (mineGot) { text = `${name}壓住了！收走 ${mineGot} 片`; sound('slap', 0.8); }
     else if (theyGot) text = `撞過去反被壓了 ${theyGot} 片`;
-    else if (res.out.includes(res.pieceId)) text = `${name}彈出界，回到手上`;
+    else if (res.events.some(e => e.type === 'wall' && e.id === res.pieceId)) text = `${name}撞牆彈回來，沒壓到`;
     else if (res.events.some(e => e.type === 'slideoff')) text = `${name}爬上去了…又滑下來`;
     else if (res.events.some(e => e.type === 'bump')) text = `${name}撞開了，沒壓到`;
     else text = `${name}沒碰到`;
@@ -476,8 +534,10 @@
 
   if (debug) window.__k = {
     get game() { return game; }, get phase() { return phase; },
-    flick(id, vx, vy) { if (phase !== 'aim' || holdId !== null) return false; doFlick(id, vx, vy); return true; },
+    flick(id, vx, vy, lf) { if (phase !== 'aim' || holdId !== null) return false; doFlick(id, vx, vy, lf == null ? lift : lf); return true; },
     ai() { return K.aiChoose(game, null, 0.9); },
+    setLift(v) { lift = v; showLift(v); },
+    pick(i) { pickIdx = i; return handChoice(); },
     project(x, y) { const v = V(x, y, 0).project(camera); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; },
   };
   startRound(0);

@@ -1,7 +1,8 @@
 // K片：用手指把自己的 K 片彈出去，停下來壓住對方的 K 片就贏走。
 // 純計算（瀏覽器和 node 測試共用）。單位公分、秒；桌面 x 右、y 往畫面上方。
 (function (root) {
-  const MAT = 15;            // 桌面半徑，滑出去算出界，回到手上
+  const MAT = 15;            // 場地半徑，外圍一圈牆，撞到會彈回來
+  const WALL_E = 0.6;        // 撞牆反彈剩幾成
   const FRICTION = 60;       // 在桌上滑的減速度
   const MAX_SPEED = 75;      // 彈得最快
   const DT = 1 / 120;
@@ -10,9 +11,13 @@
   const NOISE = 2.0;          // 手抖、落地偏的整體倍數（有壓到就算，所以要更難停到對方身上）
   const REST = 0.9;          // 中心點落在對方片半徑的 9 成以內，站得住＝壓住
   const RIDE_BASE = 26;      // 撞上去時超過這個速度才滑得上去（再乘厚薄、除以翹度）
-  // 「摳一下會跳」：放開後片先跳起來飛一段，落地才開始滑；落地會掉速、會偏
-  const HOP_T = (v, k) => (0.06 + v * 0.0022) * k.curl;            // 空中幾秒（翹的跳比較久）
-  const LAND_KEEP = 0.55;                                          // 落地後剩下幾成速度
+  // 兩個力氣合成拋物線：往前推（速度）＋手指往下摳（lift 0~1，讓片往上彈）
+  //   摳得弱＝平射，貼著桌面滑，會撞到路上的片；摳得強＝高高跳起，飛過擋路的片，落地掉很多速度（比較好停在目標上）
+  const DEFAULT_LIFT = 0.35;
+  const JL = 1.6, HL = 0.3;   // 摳越大力：方向越歪、跳多遠越不準
+  const HOP_T = (lift, k) => (0.02 + lift * 0.42) * k.curl;          // 空中幾秒（翹的跳比較久）
+  const HOP_H = (lift, k) => 0.2 + lift * 7 * k.curl;               // 最高幾公分
+  const LAND_KEEP = lift => 0.92 - 0.55 * lift;                     // 落地後剩幾成速度（越高越掉）
 
   // 三種 K 片，兩邊一樣。強項和代價都有。
   const KINDS = {
@@ -49,6 +54,9 @@
   const hand = (g, who) => g.pieces.filter(p => p.owner === who && !p.onTable);
   const table = g => g.pieces.filter(p => p.onTable);
   const mine = (g, who) => g.pieces.filter(p => p.owner === who);
+  // 一次一片：桌上有自己的片就只能彈那片；沒有（還沒出場、或被壓走）才從手上挑一片
+  const active = (g, who) => g.pieces.find(p => p.owner === who && p.onTable) || null;
+  const playable = (g, who) => { const a = active(g, who); return a ? [a] : hand(g, who); };
 
   // 從手上拿一片放到發射點（發射點有人就往旁邊挪）
   function launchSpot(g, who, piece) {
@@ -61,20 +69,21 @@
   }
 
   // 彈出去：piece 是自己的（手上或桌上），v 是初速度（向量）。回傳動畫用的軌跡和結果，並改變狀態。
-  function flick(g, pieceId, vx, vy) {
+  function flick(g, pieceId, vx, vy, lift) {
+    lift = lift == null ? DEFAULT_LIFT : Math.max(0, Math.min(1, lift));
     const who = g.turn;
     const p = g.pieces.find(q => q.id === pieceId);
-    if (!p || p.owner !== who || g.over) throw new Error('不能彈這片');
+    if (!p || p.owner !== who || g.over || !playable(g, who).includes(p)) throw new Error('不能彈這片');
     if (!p.onTable) { Object.assign(p, launchSpot(g, who, p)); p.onTable = true; }
     const sp = Math.hypot(vx, vy);
     if (sp > MAX_SPEED) { vx *= MAX_SPEED / sp; vy *= MAX_SPEED / sp; }
     // 人手（指甲）摳出去的誤差：越大力、越翹，偏得越多
     const v0 = Math.hypot(vx, vy), noisy = g.noise !== false;
-    const jitter = noisy ? gauss(g.r) * (0.03 + v0 * 0.0018) * p.wobble * NOISE : 0;
+    const jitter = noisy ? gauss(g.r) * (0.03 + v0 * 0.0018) * (0.4 + JL * lift) * p.wobble * NOISE : 0;   // 摳越大力越不準
     const ca = Math.cos(jitter), sa = Math.sin(jitter);
     [vx, vy] = [vx * ca - vy * sa, vx * sa + vy * ca];
-    const hopT = HOP_T(v0, p) * (noisy ? 1 + gauss(g.r) * 0.2 * p.wobble * NOISE : 1);
-    const hopH = 0.6 + v0 * 0.03 * p.curl;
+    const hopT = HOP_T(lift, p) * (noisy ? 1 + gauss(g.r) * (0.08 + HL * lift) * p.wobble * NOISE : 1);
+    const hopH = HOP_H(lift, p);
     p.vx = vx; p.vy = vy;
     const riding = new Map();          // 正在「爬上去」的兩片，不互撞：key → 在上面那片的 id
     const frames = [];
@@ -86,8 +95,8 @@
       const t = step * DT;
       if (airborne && t >= hopT) {                     // 落地
         airborne = false;
-        const keep = LAND_KEEP * (noisy ? 1 + gauss(g.r) * 0.14 * p.wobble : 1);
-        const bend = noisy ? gauss(g.r) * 0.15 * p.wobble * NOISE : 0, cb = Math.cos(bend), sb = Math.sin(bend);
+        const keep = LAND_KEEP(lift) * (noisy ? 1 + gauss(g.r) * 0.14 * p.wobble * NOISE : 1);
+        const bend = noisy ? gauss(g.r) * (0.05 + 0.15 * lift) * p.wobble * NOISE : 0, cb = Math.cos(bend), sb = Math.sin(bend);
         [p.vx, p.vy] = [(p.vx * cb - p.vy * sb) * keep, (p.vx * sb + p.vy * cb) * keep];
         events.push({ t, type: 'land', id: p.id });
         for (const q of live()) {                       // 直接落在別片上面
@@ -109,6 +118,13 @@
         const ns = Math.max(0, s - fr * DT);
         a.vx *= ns / s; a.vy *= ns / s;
         a.x += a.vx * DT; a.y += a.vy * DT;
+        // 撞牆彈回來
+        const dc = Math.hypot(a.x, a.y), lim = MAT - a.r;
+        if (dc > lim) {
+          const nx = a.x / dc, ny = a.y / dc, vn = a.vx * nx + a.vy * ny;
+          a.x = nx * lim; a.y = ny * lim;
+          if (vn > 0) { a.vx -= (1 + WALL_E) * vn * nx; a.vy -= (1 + WALL_E) * vn * ny; events.push({ t: step * DT, type: 'wall', id: a.id, power: vn }); }
+        }
       }
       // 碰撞
       const L = live();
@@ -191,11 +207,11 @@
   }
 
   // 不考慮碰撞、不帶誤差時，這個初速會停在多遠（跳一段＋滑一段）
-  function stopDist(v, k) { k = k || KINDS.round; const vl = v * LAND_KEEP; return v * HOP_T(v, k) + vl * vl / (2 * FRICTION); }
+  function stopDist(v, k, lift) { k = k || KINDS.round; lift = lift == null ? DEFAULT_LIFT : lift; const vl = v * LAND_KEEP(lift); return v * HOP_T(lift, k) + vl * vl / (2 * FRICTION); }
   // 要停在 d 公分外（落在 target 上面時，會在上面滑得比較遠）
-  function speedFor(d, k, target) {
+  function speedFor(d, k, target, lift) {
     let lo = 1, hi = MAX_SPEED;
-    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; (stopDist(m, k) < d ? lo = m : hi = m); }
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; (stopDist(m, k, lift) < d ? lo = m : hi = m); }
     return lo;
   }
 
@@ -203,7 +219,7 @@
   function aiChoose(g, r, skill) {
     r = r || g.r; skill = skill == null ? 0.6 : skill;
     const who = g.turn, foes = table(g).filter(p => p.owner !== who);
-    const own = mine(g, who);
+    const own = playable(g, who);
     let best = null;
     for (const t of foes) for (const p of own) {
       const from = p.onTable ? p : launchSpot(g, who, p);
@@ -215,25 +231,27 @@
         const ux = (t.x - from.x) / d, uy = (t.y - from.y) / d, s = (q.x - from.x) * ux + (q.y - from.y) * uy;
         if (s > 0 && s < d && Math.abs((q.x - from.x) * uy - (q.y - from.y) * ux) < q.r + p.r) blocked++;
       }
-      const score = d + blocked * 12 + (p.onTable ? 0 : 2);
-      if (!best || score < best.score) best = { score, p, t, from, d };
+      const score = d + blocked * 4 + (p.onTable ? 0 : 2);
+      if (!best || score < best.score) best = { score, p, t, from, d, blocked };
     }
     if (!best) {                                   // 桌上沒有對方的片：往中間彈一片當底，等對方來
       const p = own[0], from = p.onTable ? p : launchSpot(g, who, p);
       const d = Math.hypot(from.x, from.y), v = Math.sqrt(2 * FRICTION * d * 0.85);
-      return { id: p.id, vx: -from.x / (d || 1) * v, vy: -from.y / (d || 1) * v };
+      return { id: p.id, vx: -from.x / (d || 1) * v, vy: -from.y / (d || 1) * v, lift: 0.2 };
     }
-    const { p, t, from, d } = best;
-    // 目標：跳過去落在對方身上或旁邊，滑到剛好停在對方正上方
-    let v = speedFor(d, p, t);
-    v *= 1 + gauss(r) * (0.3 - 0.26 * skill);
-    const ang = Math.atan2(t.y - from.y, t.x - from.x) + gauss(r) * (0.12 - 0.11 * skill);
-    return { id: p.id, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v };
+    const { p, t, from, d, blocked } = best;
+    // 有片擋路就摳高跳過去；沒擋就中低摳力
+    let lift = blocked ? 0.75 + r() * 0.2 : 0.2 + r() * 0.45;
+    lift = Math.max(0, Math.min(1, lift + gauss(r) * (0.3 - 0.28 * skill)));
+    let v = speedFor(d, p, t, lift);
+    v *= 1 + gauss(r) * (0.5 - 0.47 * skill);
+    const ang = Math.atan2(t.y - from.y, t.x - from.x) + gauss(r) * (0.22 - 0.21 * skill);
+    return { id: p.id, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, lift };
   }
 
   // 先假後真：第一局熱身不算，第二局才算。熱身輸的人第二局先彈（平手由電腦先）。
   function realStarter(warmup) { const w = winner(warmup); return w === 0 ? 1 : 0; }
 
-  const api = { MAT, FRICTION, MAX_SPEED, MAX_TURNS, COVER, REST, RIDE_BASE, KINDS, LINEUP, HOME, rng, newGame, flick, speedFor, HOP_T, LAND_KEEP, winner, aiChoose, stopDist, launchSpot, realStarter, hand, table };
+  const api = { MAT, FRICTION, MAX_SPEED, MAX_TURNS, COVER, REST, RIDE_BASE, KINDS, LINEUP, HOME, rng, newGame, flick, speedFor, HOP_T, HOP_H, LAND_KEEP, DEFAULT_LIFT, WALL_E, winner, aiChoose, stopDist, launchSpot, realStarter, hand, table, active, playable };
   if (typeof module !== 'undefined') module.exports = api; else root.KSim = api;
 })(this);
